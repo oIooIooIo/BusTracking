@@ -10,6 +10,7 @@ class BusTrackingApplication : Application() {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             SyncScheduler.enqueueNow(this@BusTrackingApplication)
+            SyncScheduler.enqueuePermissionIfDue(this@BusTrackingApplication)
         }
     }
 
@@ -18,6 +19,7 @@ class BusTrackingApplication : Application() {
         DedicatedDeviceController.configureIfDeviceOwner(this)
         SyncScheduler.schedulePeriodic(this)
         SyncScheduler.enqueueNow(this)
+        SyncScheduler.enqueuePermissionIfDue(this)
         getSystemService(ConnectivityManager::class.java)
             .registerDefaultNetworkCallback(networkCallback)
     }

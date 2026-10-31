@@ -5,11 +5,8 @@ import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.Build
 import android.util.Log
-import com.fushan.bustracking.MainActivity
 
 object DedicatedDeviceController {
     const val ORGANIZATION_ID = "Fushan"
@@ -33,22 +30,9 @@ object DedicatedDeviceController {
             }
             val admin = adminComponent(context)
             manager.setOrganizationName(admin, ORGANIZATION_NAME)
-            manager.setLockTaskPackages(admin, arrayOf(context.packageName))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                manager.setLockTaskFeatures(
-                    admin,
-                    DevicePolicyManager.LOCK_TASK_FEATURE_NONE,
-                )
-            }
-            val homeFilter = IntentFilter(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
-                addCategory(Intent.CATEGORY_DEFAULT)
-            }
-            manager.addPersistentPreferredActivity(
-                admin,
-                homeFilter,
-                ComponentName(context, MainActivity::class.java),
-            )
+            // Remove kiosk policies persisted by earlier APK versions.
+            manager.setLockTaskPackages(admin, emptyArray())
+            manager.clearPackagePersistentPreferredActivities(admin, context.packageName)
             true
         }.getOrElse { exception ->
             Log.e(TAG, "Unable to configure dedicated device", exception)
@@ -56,13 +40,11 @@ object DedicatedDeviceController {
         }
     }
 
-    fun enterLockTask(activity: Activity) {
-        if (!configureIfDeviceOwner(activity)) {
-            return
-        }
+    fun exitLockTask(activity: Activity) {
         val activityManager = activity.getSystemService(ActivityManager::class.java)
-        if (activityManager.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE) {
-            activity.startLockTask()
+        if (activityManager.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) {
+            runCatching { activity.stopLockTask() }
+                .onFailure { Log.e(TAG, "Unable to exit lock task mode", it) }
         }
     }
 

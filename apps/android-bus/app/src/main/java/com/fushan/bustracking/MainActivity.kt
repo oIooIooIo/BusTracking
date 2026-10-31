@@ -28,7 +28,9 @@ import com.fushan.bustracking.data.LocalStore
 import com.fushan.bustracking.databinding.ActivityMainBinding
 import com.fushan.bustracking.device.DedicatedDeviceController
 import com.fushan.bustracking.device.DeviceIdentity
+import com.fushan.bustracking.device.HardwareIdentity
 import com.fushan.bustracking.nfc.CardLanReader
+import com.fushan.bustracking.nfc.NfcPm5Reader
 import com.fushan.bustracking.sync.SyncScheduler
 import com.fushan.bustracking.tracking.LocationTrackingService
 import com.fushan.bustracking.tracking.ScanLocationProvider
@@ -52,6 +54,10 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     private lateinit var scanLocationProvider: ScanLocationProvider
     private var nfcAdapter: NfcAdapter? = null
     private lateinit var cardLanReader: CardLanReader
+    private lateinit var nfcPm5Reader: NfcPm5Reader
+    private val useCardLanReader = HardwareIdentity.value()?.startsWith("QCM2290-") == true
+    @Volatile
+    private var usbReaderState: NfcPm5Reader.State = NfcPm5Reader.State.Disconnected
     @Volatile
     private var cardLanState: CardLanReader.State = CardLanReader.State.Starting
     private val cardInputBuffer = StringBuilder()
@@ -82,6 +88,16 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 runOnUiThread(::refreshStatus)
             },
         )
+        nfcPm5Reader = NfcPm5Reader(
+            this,
+            onCardDetected = ::processCard,
+            onStateChanged = { state ->
+                usbReaderState = state
+                runOnUiThread {
+                    if (!isDestroyed) refreshStatus()
+                }
+            },
+        )
 
         binding.syncNow.setOnClickListener {
             startManualSync()
@@ -97,9 +113,10 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     override fun onResume() {
         super.onResume()
-        DedicatedDeviceController.enterLockTask(this)
+        DedicatedDeviceController.exitLockTask(this)
         binding.root.requestFocus()
-        cardLanReader.start()
+        if (useCardLanReader) cardLanReader.start()
+        nfcPm5Reader.start()
         nfcAdapter?.enableReaderMode(
             this,
             this,
@@ -114,12 +131,14 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     }
 
     override fun onPause() {
+        nfcPm5Reader.stop()
         cardLanReader.stop()
         nfcAdapter?.disableReaderMode(this)
         super.onPause()
     }
 
     override fun onDestroy() {
+        nfcPm5Reader.close()
         resetScanResult?.let(mainHandler::removeCallbacks)
         toneGenerator.release()
         super.onDestroy()
@@ -267,7 +286,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
                 manualSyncId = null
                 refreshStatus()
-                if (state == WorkInfo.State.FAILED && !isFinishing) {
+                if (state != WorkInfo.State.SUCCEEDED && !isFinishing) {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Synchronization failed")
                         .setMessage("Unable to synchronize. Please check the connection and try again.")
@@ -297,10 +316,21 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             val state = database.deviceState().get()
             val gpsPending = database.gps().pendingCount()
             val eventPending = database.boardingEvents().pendingCount()
-            val readerState = when (val state = cardLanState) {
-                CardLanReader.State.Starting -> "CardLan reader starting"
-                CardLanReader.State.Ready -> "CardLan reader ready"
-                is CardLanReader.State.Error -> "CardLan error: ${state.message}"
+            val readerState = when (val usbState = usbReaderState) {
+                NfcPm5Reader.State.Connecting -> "NFC-PM5 connecting"
+                NfcPm5Reader.State.PermissionRequired -> "Allow USB access to use NFC-PM5"
+                NfcPm5Reader.State.PermissionDenied -> "NFC-PM5 access denied; reconnect reader to allow"
+                NfcPm5Reader.State.Ready -> "NFC-PM5 ready (13.56 MHz IC / 125 kHz ID)"
+                is NfcPm5Reader.State.Error -> "NFC-PM5: ${usbState.message}"
+                NfcPm5Reader.State.Disconnected -> if (useCardLanReader) {
+                    when (val legacyState = cardLanState) {
+                        CardLanReader.State.Starting -> "CardLan reader starting"
+                        CardLanReader.State.Ready -> "CardLan reader ready"
+                        is CardLanReader.State.Error -> "CardLan error: ${legacyState.message}"
+                    }
+                } else {
+                    "NFC-PM5 not connected"
+                }
             }
             val nfcState = when {
                 nfcAdapter == null -> readerState

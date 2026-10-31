@@ -29,7 +29,7 @@ object SyncScheduler {
         }
 
     fun schedulePeriodic(context: Context) {
-        val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
+        val uploadRequest = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(syncConstraint)
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
@@ -40,7 +40,25 @@ object SyncScheduler {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "bus-periodic-sync",
             ExistingPeriodicWorkPolicy.UPDATE,
-            request,
+            uploadRequest,
+        )
+
+        val permissionRequest =
+            PeriodicWorkRequestBuilder<PermissionSyncWorker>(
+                PermissionSyncWorker.REFRESH_INTERVAL_HOURS,
+                TimeUnit.HOURS,
+            )
+                .setConstraints(syncConstraint)
+                .setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL,
+                    MIN_BACKOFF_SECONDS,
+                    TimeUnit.SECONDS,
+                )
+                .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "bus-periodic-permission-sync",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            permissionRequest,
         )
     }
 
@@ -48,10 +66,41 @@ object SyncScheduler {
         enqueueNow(context, manual = false)
     }
 
-    fun enqueueManualNow(context: Context): UUID = enqueueNow(context, manual = true)
+    fun enqueuePermissionIfDue(context: Context) {
+        val request = permissionRequest(manual = false, force = false)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "bus-permission-sync-now",
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
+    fun enqueueManualNow(context: Context): UUID {
+        val permissionRequest = permissionRequest(manual = true, force = true)
+        val uploadRequest = uploadRequest(manual = true)
+        WorkManager.getInstance(context)
+            .beginUniqueWork(
+                "bus-manual-sync",
+                ExistingWorkPolicy.REPLACE,
+                permissionRequest,
+            )
+            .then(uploadRequest)
+            .enqueue()
+        return uploadRequest.id
+    }
 
     private fun enqueueNow(context: Context, manual: Boolean): UUID {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+        val request = uploadRequest(manual)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "bus-sync-now",
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+        return request.id
+    }
+
+    private fun uploadRequest(manual: Boolean) =
+        OneTimeWorkRequestBuilder<SyncWorker>()
             .setInputData(workDataOf(SyncWorker.INPUT_MANUAL_SYNC to manual))
             .setConstraints(syncConstraint)
             .setBackoffCriteria(
@@ -60,13 +109,22 @@ object SyncScheduler {
                 TimeUnit.SECONDS,
             )
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "bus-sync-now",
-            ExistingWorkPolicy.REPLACE,
-            request,
-        )
-        return request.id
-    }
+
+    private fun permissionRequest(manual: Boolean, force: Boolean) =
+        OneTimeWorkRequestBuilder<PermissionSyncWorker>()
+            .setInputData(
+                workDataOf(
+                    PermissionSyncWorker.INPUT_MANUAL_SYNC to manual,
+                    PermissionSyncWorker.INPUT_FORCE_SYNC to force,
+                ),
+            )
+            .setConstraints(syncConstraint)
+            .setBackoffCriteria(
+                BackoffPolicy.EXPONENTIAL,
+                MIN_BACKOFF_SECONDS,
+                TimeUnit.SECONDS,
+            )
+            .build()
 
     private const val MIN_BACKOFF_SECONDS = 30L
 }

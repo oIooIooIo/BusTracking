@@ -4,13 +4,19 @@ Android 13 Demo application installed on a bus device.
 
 Implemented functions:
 
-- Foreground GPS tracking with a minimum 10-second interval
+- Foreground GPS tracking with a minimum 30-second interval
 - Room-backed offline GPS and boarding-event queues
 - WorkManager batch synchronization and exponential retry
-- Automatic synchronization on app startup, device boot, APK update, network
-  recovery, new GPS records, new NFC events, and a 15-minute fallback schedule
+- Automatic GPS and boarding-event upload on app startup, device boot, APK
+  update, network recovery, new GPS records, new NFC events, and a 15-minute
+  fallback schedule
 - NFC CardSN reading and offline permission checks
-- Permission snapshot synchronization
+- USB NFC-PM5/CYB-TCC reader integration for ISO14443A IC cards and 125 kHz
+  EM4100/4200 ID cards (both frequencies verified on the Samsung SM-X110). See
+  [reader integration](../../docs/nfc-pm5-integration.md) for exact device IDs,
+  card-number formats, protocol evidence, and unsupported card families.
+- Permission snapshot synchronization every 4 hours, with an immediate initial
+  download when no cached snapshot exists
 - Boot receiver that restarts tracking after the user has granted permissions
 - 30-day local GPS retention
 
@@ -48,6 +54,14 @@ Example using an approved LOCAL runtime file:
 ```
 
 ## LOCAL USB Device
+
+### Development navigation
+
+App locking is disabled: the app does not enter Lock Task mode or register as
+the Home launcher. When an updated APK starts as Device Owner, it clears the
+previous APK's Lock Task allowlist and persistent Home selection. Normal Android
+navigation is available again. Device Owner enrollment and device identity remain
+intact, and the boot receiver still starts the app, tracking, and synchronization.
 
 LOCAL uses a physical Android device connected through USB. After building,
 install or update the APK and create the fixed ADB reverse tunnel:

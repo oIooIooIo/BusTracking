@@ -23,9 +23,6 @@ class SyncWorker(
         val api = DeviceApiClient(hardwareSerial = hardwareSerial)
         try {
             localStore.pruneOldGps()
-            val snapshot = api.permissionSnapshot()
-            localStore.replacePermissions(snapshot)
-            api.acknowledgeConfiguration(snapshot.version)
             uploadGpsQueue(api)
             uploadEventQueue(api)
             Result.success()

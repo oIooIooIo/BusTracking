@@ -1,5 +1,7 @@
 # Bus Tracking System
 
+Recent changes and actual verification are recorded in [Version history](CHANGELOG.md).
+
 Environment values and the mandatory approval policy are documented in
 [`docs/environment-configuration.md`](docs/environment-configuration.md). Use
 the protected templates under `config/environments/`; do not infer or change

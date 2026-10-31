@@ -109,6 +109,6 @@ class LocationTrackingService : Service(), LocationListener {
     companion object {
         private const val CHANNEL_ID = "bus-location"
         private const val NOTIFICATION_ID = 1001
-        private const val LOCATION_INTERVAL_MS = 10_000L
+        private const val LOCATION_INTERVAL_MS = 30_000L
     }
 }

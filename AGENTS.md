@@ -1,5 +1,11 @@
 # BusTracking repository instructions
 
+## Version history
+
+Record meaningful user-visible changes and actual verification in `CHANGELOG.md`
+before committing release work. Include the APK version that was actually built
+and installed; do not claim a version bump when its build metadata is unchanged.
+
 ## Protected environment configuration
 
 The environment configuration is owner-controlled. The protected source-of-truth files are:

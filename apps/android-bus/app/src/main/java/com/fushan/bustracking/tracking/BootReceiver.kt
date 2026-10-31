@@ -18,6 +18,7 @@ class BootReceiver : BroadcastReceiver() {
         }
         SyncScheduler.schedulePeriodic(context)
         SyncScheduler.enqueueNow(context)
+        SyncScheduler.enqueuePermissionIfDue(context)
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             launchMainActivity(context)
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
