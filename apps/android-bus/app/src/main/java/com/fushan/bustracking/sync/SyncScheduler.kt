@@ -45,8 +45,8 @@ object SyncScheduler {
 
         val permissionRequest =
             PeriodicWorkRequestBuilder<PermissionSyncWorker>(
-                PermissionSyncWorker.REFRESH_INTERVAL_HOURS,
-                TimeUnit.HOURS,
+                PermissionSyncWorker.REFRESH_INTERVAL_MINUTES,
+                TimeUnit.MINUTES,
             )
                 .setConstraints(syncConstraint)
                 .setBackoffCriteria(

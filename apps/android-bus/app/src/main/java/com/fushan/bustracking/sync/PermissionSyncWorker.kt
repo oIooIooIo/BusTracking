@@ -47,8 +47,8 @@ class PermissionSyncWorker(
     companion object {
         const val INPUT_MANUAL_SYNC = "manual-sync"
         const val INPUT_FORCE_SYNC = "force-sync"
-        const val REFRESH_INTERVAL_HOURS = 4L
-        private const val REFRESH_INTERVAL_MS = REFRESH_INTERVAL_HOURS * 60 * 60 * 1000
+        const val REFRESH_INTERVAL_MINUTES = 15L
+        private const val REFRESH_INTERVAL_MS = REFRESH_INTERVAL_MINUTES * 60 * 1000
 
         internal fun isRefreshDue(lastSyncedAt: Long?, now: Long): Boolean =
             lastSyncedAt == null ||

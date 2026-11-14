@@ -115,12 +115,9 @@ class ApiIntegrationTests {
                         .header("X-Device-Hardware-Serial", DEVICE_HARDWARE_SERIAL))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bus.code", is("BUS-01")))
-                .andExpect(jsonPath("$.employees[*].id", hasItem(DEMO_EMPLOYEE_ID)))
-                .andExpect(jsonPath("$.employees[*].employeeNo", hasItem("E00201")))
-                .andExpect(jsonPath("$.employees[*].employeeNo").value(
-                        org.hamcrest.Matchers.not(hasItem("E00204"))));
+                .andExpect(jsonPath("$.employees", hasSize(0)))
+                .andExpect(jsonPath("$.roster.scheduled", is(true)));
     }
-
     @Test
     void gpsUploadAcceptsValidAndIdempotentPointsAndRejectsBadData() throws Exception {
         String validBatch = """

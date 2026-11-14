@@ -29,12 +29,11 @@ import org.springframework.web.multipart.MultipartFile;
 public class AdminApi {
     private final AdminService service;
     private final com.company.bustracking.service.RouteService routes;
-    private final com.company.bustracking.service.RouteExcelImportService routeImports;
-    public AdminApi(AdminService service, com.company.bustracking.service.RouteService routes,
-            com.company.bustracking.service.RouteExcelImportService routeImports) {
+
+    public AdminApi(AdminService service, com.company.bustracking.service.RouteService routes) {
         this.service = service;
         this.routes = routes;
-        this.routeImports = routeImports;
+
     }
 
     @GetMapping("/buses") List<BusView> buses() { return service.buses(); }
@@ -71,28 +70,6 @@ public class AdminApi {
     @PutMapping("/routes/{routeId}")
     com.company.bustracking.service.RouteService.RouteView updateRoute(@PathVariable UUID routeId,
             @Valid @RequestBody RouteInput input) { return routes.update(routeId, input.toService()); }
-    @GetMapping("/routes/{routeId}/permissions")
-    List<com.company.bustracking.service.RouteService.EmployeeView> routePermissions(@PathVariable UUID routeId) {
-        return routes.permissions(routeId);
-    }
-    @PostMapping("/routes/{routeId}/permissions/batch") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void grantRoutePermissions(@PathVariable UUID routeId, @Valid @RequestBody PermissionBatchInput input) {
-        routes.grant(routeId, input.employeeIds());
-    }
-    @DeleteMapping("/routes/{routeId}/permissions/{employeeId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void revokeRoutePermission(@PathVariable UUID routeId, @PathVariable UUID employeeId) {
-        routes.revoke(routeId, employeeId);
-    }
-    @PostMapping(value = "/routes/import/preview", consumes = "multipart/form-data")
-    com.company.bustracking.service.RouteExcelImportService.ImportResult previewRouteImport(
-            @RequestParam("file") MultipartFile file) {
-        return routeImports.importWorkbook(file, false);
-    }
-    @PostMapping(value = "/routes/import", consumes = "multipart/form-data")
-    com.company.bustracking.service.RouteExcelImportService.ImportResult importRoutes(
-            @RequestParam("file") MultipartFile file) {
-        return routeImports.importWorkbook(file, true);
-    }
     @GetMapping("/buses/{busId}/routes")
     List<UUID> assignedRoutes(@PathVariable UUID busId) { return routes.assignedRoutes(busId); }
     @PutMapping("/buses/{busId}/routes") @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -167,7 +144,7 @@ public class AdminApi {
             String busName, Instant installedAt, Instant removedAt) {}
     public record EmployeeInput(@NotBlank @Size(max = 50) String employeeNo,
             @NotBlank @Size(max = 100) String name,
-            @NotBlank @Size(max = 100) String department,
+            @NotBlank @Size(max = 255) String department,
             @NotBlank @Size(max = 100) String cardSn, boolean active) {}
     public record EmployeeView(UUID id, String employeeNo, String name, String department, String cardSn, boolean active) {}
     public record StopInput(@NotBlank @Size(max = 100) String name,

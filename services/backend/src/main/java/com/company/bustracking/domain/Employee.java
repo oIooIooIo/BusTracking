@@ -19,7 +19,7 @@ public class Employee {
     @Column(nullable = false, length = 100)
     private String name;
 
-    @Column(nullable = false, length = 100)
+    @Column(nullable = false, length = 255)
     private String department;
 
     @Column(name = "card_sn", nullable = false, unique = true, length = 100)

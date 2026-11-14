@@ -4,10 +4,12 @@ import { EditOutlined, EnvironmentOutlined, HistoryOutlined, LogoutOutlined, Mob
 import dayjs from 'dayjs'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
-import RouteManagementPanel from './RouteManagementPanel'
+import PlanningPanel from './PlanningPanel'
+import { StopCatalog } from './RouteManagementPanel'
 import RouteHistoryPanel from './RouteHistoryPanel'
+import BoardingComparisonPanel from './BoardingComparisonPanel'
 import BoardingEventsPanel from './BoardingEventsPanel'
-import { api, type Bus, type Device, type DeviceAssignment, type Employee, type Route } from './api'
+import { api, type Bus, type Device, type DeviceAssignment, type Employee } from './api'
 
 const { Header, Content } = Layout
 type Credentials = { username: string; password: string }
@@ -33,13 +35,13 @@ function AdminConsole({ credentials, onLogout }: { credentials: Credentials; onL
   const [buses, setBuses] = useState<Bus[]>([])
   const [devices, setDevices] = useState<Device[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
-  const [routes, setRoutes] = useState<Route[]>([])
+
   const [selectedBusId, setSelectedBusId] = useState<string>()
   const [error, setError] = useState('')
   const reload = useCallback(async () => {
     try {
-      const [busData, deviceData, employeeData, routeData] = await Promise.all([client.buses(), client.devices(), client.employees(), client.routes()])
-      setBuses(busData); setDevices(deviceData); setEmployees(employeeData); setRoutes(routeData)
+      const [busData, deviceData, employeeData] = await Promise.all([client.buses(), client.devices(), client.employees()])
+      setBuses(busData); setDevices(deviceData); setEmployees(employeeData)
       setSelectedBusId(current => current ?? busData[0]?.id); setError('')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Failed to load data') }
   }, [client])
@@ -49,51 +51,25 @@ function AdminConsole({ credentials, onLogout }: { credentials: Credentials; onL
     void reload()
   }, [reload])
   return <Layout className="app-shell"><Header className="app-header"><Space><EnvironmentOutlined className="brand-icon" /><Typography.Title level={3} className="brand-title">Bus Tracking Admin</Typography.Title></Space><Button icon={<LogoutOutlined />} onClick={onLogout}>Logout</Button></Header><Content className="app-content">{error && <Alert type="error" message={error} showIcon closable />}<Row gutter={16} className="summary-row"><Col xs={24} md={8}><Card><Statistic title="Buses" value={buses.length} /></Card></Col><Col xs={24} md={8}><Card><Statistic title="Devices" value={devices.length} /></Card></Col><Col xs={24} md={8}><Card><Statistic title="Employees" value={employees.length} /></Card></Col></Row><Tabs items={[
-    { key: 'buses', label: 'Buses', children: <BusPanel client={client} buses={buses} routes={routes} reload={reload} /> },
-    { key: 'routes', label: 'Routes', children: <RouteManagementPanel client={client} routes={routes} employees={employees} reload={reload} /> },
+    { key: 'buses', label: 'Buses', children: <BusPanel client={client} buses={buses} reload={reload} /> },
+    { key: 'planning', label: 'Ride planning', children: <PlanningPanel client={client} buses={buses} employees={employees} /> },
+    { key: 'stops', label: 'Stops', children: <StopCatalog client={client} onChanged={reload} /> },
     { key: 'employees', label: 'Employees', children: <EmployeePanel client={client} employees={employees} reload={reload} /> },
     { key: 'devices', label: 'Devices', children: <DevicePanel client={client} buses={buses} devices={devices} reload={reload} /> },
     { key: 'route', label: 'Bus history', children: <RouteHistoryPanel client={client} buses={buses} selectedBusId={selectedBusId} setSelectedBusId={setSelectedBusId} /> },
-    { key: 'events', label: 'Boarding events', children: <BoardingEventsPanel client={client} buses={buses} selectedBusId={selectedBusId} setSelectedBusId={setSelectedBusId} /> },
+    { key: 'events', label: 'Boarding', children: <Tabs items={[{key:'records',label:'Boarding records',children:<BoardingEventsPanel client={client} buses={buses} selectedBusId={selectedBusId} setSelectedBusId={setSelectedBusId}/>},{key:'comparison',label:'Registration comparison',children:<BoardingComparisonPanel client={client}/>}]} /> },
   ]} /></Content></Layout>
 }
 
-function BusPanel({ client, buses, routes, reload }: { client: Client; buses: Bus[]; routes: Route[]; reload: () => Promise<void> }) {
+function BusPanel({ client, buses, reload }: { client: Client; buses: Bus[]; reload: () => Promise<void> }) {
   const [editing, setEditing] = useState<Bus | null | undefined>()
   return <Card><Space className="toolbar"><Button icon={<PlusOutlined />} onClick={() => setEditing(null)}>Add bus</Button></Space><Table rowKey="id" dataSource={buses} pagination={false} columns={[
     { title: 'Bus code', dataIndex: 'code' }, { title: 'Display name', dataIndex: 'name' },
     { title: 'Installed device', render: (_, bus) => bus.installedDeviceCode ? `${bus.installedDeviceCode} / ${bus.installedHardwareSerial}` : <Tag color="orange">Not installed</Tag> },
     { title: 'Status', dataIndex: 'active', render: active => active ? <Tag color="green">Active</Tag> : <Tag>Inactive</Tag> },
-    { title: 'Routes', render: (_, bus) => <BusRouteAssignment client={client} bus={bus} routes={routes} reload={reload} /> },
     { title: 'Config sync', render: (_, bus) => bus.configurationSynced ? <Tag color="green">Synced v{bus.appliedConfigurationVersion}</Tag> : <Tag color="orange">Waiting: desired v{bus.desiredConfigurationVersion}, device v{bus.appliedConfigurationVersion ?? 'none'}</Tag> },
     { title: 'Action', render: (_, bus) => <Button type="link" icon={<EditOutlined />} onClick={() => setEditing(bus)}>Edit</Button> },
   ]} /><BusModal open={editing !== undefined} bus={editing ?? null} client={client} reload={reload} onClose={() => setEditing(undefined)} /></Card>
-}
-
-function BusRouteAssignment({ client, bus, routes, reload }: { client: Client; bus: Bus; routes: Route[]; reload: () => Promise<void> }) {
-  const [saving, setSaving] = useState(false)
-  const assignedIds = bus.routes.map(route => route.id)
-  const save = async (routeIds: string[]) => {
-    setSaving(true)
-    try { await client.assignRoutes(bus.id, routeIds); await reload(); message.success('Bus routes updated') }
-    catch (cause) { message.error(cause instanceof Error ? cause.message : 'Unable to update routes') }
-    finally { setSaving(false) }
-  }
-  const change = (routeIds: string[]) => {
-    if (assignedIds.some(routeId => !routeIds.includes(routeId))) return
-    void save(routeIds)
-  }
-  const confirmRemoval = (routeId: string) => {
-    const route = routes.find(item => item.id === routeId)
-    if (!route) return
-    Modal.confirm({
-      title: 'Remove route from bus?',
-      content: `Are you sure you want to remove "${route.code} - ${route.name}" from "${bus.code}"?`,
-      okText: 'Remove', okButtonProps: { danger: true }, cancelText: 'Cancel',
-      onOk: () => save(assignedIds.filter(id => id !== routeId)),
-    })
-  }
-  return <Select mode="multiple" loading={saving} value={assignedIds} onChange={change} tagRender={({ label, value, closable }) => <Tag closable={closable} onMouseDown={event => { event.preventDefault(); event.stopPropagation() }} onClose={event => { event.preventDefault(); event.stopPropagation(); confirmRemoval(String(value)) }}>{label}</Tag>} style={{ minWidth: 240 }} options={routes.filter(route => route.active).map(route => ({ value: route.id, label: route.code + ' - ' + route.name }))} placeholder="No active routes" />
 }
 
 function BusModal({ open, bus, client, reload, onClose }: { open: boolean; bus: Bus | null; client: Client; reload: () => Promise<void>; onClose: () => void }) {

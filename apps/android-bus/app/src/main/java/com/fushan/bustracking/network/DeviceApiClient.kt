@@ -23,6 +23,7 @@ class DeviceApiClient(
         val routes = json.getJSONArray("routes")
         val employees = json.getJSONArray("employees")
         return LocalStore.PermissionSnapshotData(
+            roster = json.optJSONObject("roster")?.toString(),
             version = json.getLong("version"),
             busId = bus.getString("id"),
             busCode = bus.getString("code"),
@@ -87,6 +88,8 @@ class DeviceApiClient(
                     .put("cardSn", event.cardSn)
                     .put("employeeId", event.employeeId ?: JSONObject.NULL)
                     .put("result", event.result)
+                    .put("shiftId", event.shiftId ?: JSONObject.NULL)
+                    .put("rosterResult", event.rosterResult ?: JSONObject.NULL)
                     .put("scannedAt", Instant.ofEpochMilli(event.scannedAt).toString())
                     .put("permissionVersion", event.permissionVersion ?: JSONObject.NULL)
                     .put("eventType", event.eventType)

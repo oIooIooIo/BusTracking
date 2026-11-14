@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@org.robolectric.annotation.SQLiteMode(org.robolectric.annotation.SQLiteMode.Mode.LEGACY)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class LocalStoreTest {
@@ -32,6 +33,37 @@ class LocalStoreTest {
         store = LocalStore(database)
     }
 
+    @Test
+    fun dailyRosterSeparatesPermissionFromRegistrationAndExpiresOffline() = runBlocking {
+        val roster = """{"date":"2026-11-10","scheduled":true,"shifts":[{
+          "id":"shift","name":"Evening","departure":"17:20","stops":[{"stop_name":"Company"},{"stop_name":"Hotel A"}],"route_id":"route","starts_at":"17:00","ends_at":"17:30","cards":[
+            {"card_sn":"A","id":"e1","employee_no":"1","name":"A","department":"D","status":"MATCH"},
+            {"card_sn":"B","id":"e2","employee_no":"2","name":"B","department":"D","status":"UNREGISTERED"}]}]}"""
+        store.replacePermissions(snapshot().copy(roster = roster))
+        val scan = java.time.Instant.parse("2026-11-10T10:20:00Z").toEpochMilli()
+        assertEquals("MATCH", store.checkCard("A",scan).rosterResult)
+        assertEquals("17:20 | Evening | Company → Hotel A",store.checkCard("A",scan).shiftDescription)
+        val unregistered = store.checkCard("B",scan)
+        assertEquals("ALLOWED", unregistered.result)
+        assertEquals("UNREGISTERED", unregistered.rosterResult)
+        assertEquals("DENIED_NO_PERMISSION", store.checkCard("X",scan).result)
+        assertEquals("NO_SHIFT", store.checkCard("A",scan+600_000).rosterResult)
+        assertEquals("STALE", store.checkCard("A",scan+86_400_000).rosterResult)
+    }
+
+    @Test
+    fun decimalExcelCardFindsEmployeeFromRawReaderUid() = runBlocking {
+        val roster = """{"date":"2026-11-10","scheduled":true,"shifts":[{
+          "id":"shift","route_id":"route","starts_at":"17:00","ends_at":"18:10","cards":[
+            {"card_sn":"1307535794","card_sn_format":"DECIMAL","id":"employee-503824",
+             "employee_no":"503824","name":"Cliff","department":"SEC","status":"MATCH"}]}]}"""
+        store.replacePermissions(snapshot().copy(roster=roster))
+        val scan=java.time.Instant.parse("2026-11-10T10:20:00Z").toEpochMilli()
+        val decision=store.checkCard("B269EF4D",scan)
+        assertEquals("ALLOWED",decision.result)
+        assertEquals("MATCH",decision.rosterResult)
+        assertEquals("503824",decision.employee?.employeeNo)
+    }
     @After
     fun tearDown() {
         database.close()

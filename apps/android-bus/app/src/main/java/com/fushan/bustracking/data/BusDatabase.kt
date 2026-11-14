@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingGpsEntity::class,
         PendingBoardingEventEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class BusDatabase : RoomDatabase() {
@@ -43,6 +43,14 @@ abstract class BusDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE device_state ADD COLUMN roster TEXT")
+                db.execSQL("ALTER TABLE pending_boarding_event ADD COLUMN shiftId TEXT")
+                db.execSQL("ALTER TABLE pending_boarding_event ADD COLUMN rosterResult TEXT")
+            }
+        }
+
         @Volatile
         private var instance: BusDatabase? = null
 
@@ -52,7 +60,7 @@ abstract class BusDatabase : RoomDatabase() {
                     context.applicationContext,
                     BusDatabase::class.java,
                     "bus-tracking.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

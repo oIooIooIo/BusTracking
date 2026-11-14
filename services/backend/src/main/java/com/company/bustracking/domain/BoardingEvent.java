@@ -61,6 +61,17 @@ public class BoardingEvent {
     private Float accuracyMeters;
     @Column(name = "stop_id")
     private UUID stopId;
+    @Column(name="shift_id")
+    private UUID shiftId;
+    @Column(name="roster_result")
+    private String rosterResult;
+
+    public UUID getShiftId() { return shiftId; }
+    public String getRosterResult() { return rosterResult; }
+    public void recordShift(UUID shift, String result) {
+        this.shiftId = shift;
+        this.rosterResult = result;
+    }
 
     @Column(name = "received_at", nullable = false)
     private Instant receivedAt;

@@ -64,7 +64,7 @@ public class DeviceApi {
             PermissionBus bus,
             List<PermissionRoute> routes,
             List<PermissionEmployee> employees,
-            List<PermissionStop> stops) {}
+            List<PermissionStop> stops, com.company.bustracking.service.ShiftRosterService.Roster roster) {}
 
     public record PermissionBus(UUID id, String code, String name) {}
 
@@ -104,13 +104,13 @@ public class DeviceApi {
             @Size(max = 20) String eventType,
             @Size(max = 50) String employeeNo,
             @Size(max = 100) String employeeName,
-            @Size(max = 100) String employeeDepartment,
+            @Size(max = 255) String employeeDepartment,
             Double latitude,
             Double longitude,
             Instant locationRecordedAt,
             @Size(max = 20) String locationSource,
             Float accuracyMeters,
-            List<UUID> routeIds) {}
+            List<UUID> routeIds, UUID shiftId, @Size(max=32) String rosterResult) {}
 
     public record UploadEventResult(
             List<UUID> acceptedIds,

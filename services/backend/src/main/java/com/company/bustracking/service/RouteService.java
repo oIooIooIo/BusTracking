@@ -25,10 +25,9 @@ public class RouteService {
     public List<RouteView> routes() {
         return jdbc.query("""
                 SELECT route.id, route.code, route.name, route.active, route.permission_version,
-                       count(DISTINCT permission.employee_id) AS employee_count,
+                       0 AS employee_count,
                        count(DISTINCT assignment.bus_id) FILTER (WHERE assignment.active) AS bus_count
                 FROM route
-                LEFT JOIN route_employee_permission permission ON permission.route_id = route.id
                 LEFT JOIN bus_route_assignment assignment ON assignment.route_id = route.id
                 GROUP BY route.id
                 ORDER BY route.code
@@ -58,47 +57,6 @@ public class RouteService {
         replaceStops(id, input.stopIds());
         bumpRouteAndAssignedBuses(id);
         return route(id);
-    }
-
-    @Transactional(readOnly = true)
-    public List<EmployeeView> permissions(UUID routeId) {
-        requireRoute(routeId);
-        return jdbc.query("""
-                SELECT employee.id, employee.employee_no, employee.name, employee.department,
-                       employee.card_sn, employee.active
-                FROM route_employee_permission permission
-                JOIN employee ON employee.id = permission.employee_id
-                WHERE permission.route_id = ?
-                ORDER BY employee.employee_no
-                """, (rs, row) -> new EmployeeView(
-                    rs.getObject("id", UUID.class), rs.getString("employee_no"),
-                    rs.getString("name"), rs.getString("department"), rs.getString("card_sn"),
-                    rs.getBoolean("active")), routeId);
-    }
-
-    @Transactional
-    public void grant(UUID routeId, List<UUID> employeeIds) {
-        requireRoute(routeId);
-        for (UUID employeeId : new LinkedHashSet<>(employeeIds)) {
-            Boolean active = jdbc.query("SELECT active FROM employee WHERE id = ?",
-                    rs -> rs.next() ? rs.getBoolean(1) : null, employeeId);
-            if (active == null) throw new EntityNotFoundException("Employee not found: " + employeeId);
-            if (!active) throw new IllegalArgumentException("Inactive employees cannot be granted boarding permission");
-            jdbc.update("""
-                    INSERT INTO route_employee_permission (route_id, employee_id)
-                    VALUES (?, ?) ON CONFLICT DO NOTHING
-                    """, routeId, employeeId);
-        }
-        bumpRouteAndAssignedBuses(routeId);
-    }
-
-    @Transactional
-    public void revoke(UUID routeId, UUID employeeId) {
-        requireRoute(routeId);
-        if (jdbc.update("DELETE FROM route_employee_permission WHERE route_id = ? AND employee_id = ?",
-                routeId, employeeId) > 0) {
-            bumpRouteAndAssignedBuses(routeId);
-        }
     }
 
     @Transactional(readOnly = true)
@@ -189,40 +147,21 @@ public class RouteService {
         long version = jdbc.queryForObject(
                 "SELECT configuration_version FROM bus WHERE id = ?", Long.class, busId);
         List<RouteSummary> routeRows = jdbc.query("""
-                SELECT route.id, route.code, route.name
-                FROM bus_route_assignment assignment
-                JOIN route ON route.id = assignment.route_id
-                WHERE assignment.bus_id = ? AND assignment.active AND route.active
+                SELECT DISTINCT route.id, route.code, route.name
+                FROM ride_shift_bus assignment
+                JOIN ride_shift shift ON shift.id=assignment.shift_id
+                JOIN route ON route.id=shift.route_id
+                WHERE assignment.bus_id=? AND route.active
+                  AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN assignment.valid_from AND assignment.valid_until
+                  AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN shift.valid_from AND shift.valid_until
+                AND (shift.superseded_from IS NULL OR (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < shift.superseded_from)
                 ORDER BY route.code
-                """, (rs, row) -> new RouteSummary(rs.getObject("id", UUID.class),
-                    rs.getString("code"), rs.getString("name")), busId);
-        List<UUID> routeIds = routeRows.stream().map(RouteSummary::id).toList();
+                """, (rs,row) -> new RouteSummary(rs.getObject("id",UUID.class),rs.getString("code"),rs.getString("name")),busId);        List<UUID> routeIds = routeRows.stream().map(RouteSummary::id).toList();
         if (routeIds.isEmpty()) return new DeviceConfiguration(version, routeRows, List.of(), List.of());
 
         String placeholders = String.join(",", routeIds.stream().map(id -> "?").toList());
         List<Object> args = new ArrayList<>(routeIds);
-        Map<UUID, MutableEmployee> employees = new LinkedHashMap<>();
-        jdbc.query("""
-                SELECT employee.id, employee.employee_no, employee.name, employee.department,
-                       employee.card_sn, permission.route_id
-                FROM route_employee_permission permission
-                JOIN employee ON employee.id = permission.employee_id
-                WHERE employee.active AND permission.route_id IN (%s)
-                ORDER BY employee.employee_no
-                """.formatted(placeholders), rs -> {
-                    UUID id = rs.getObject("id", UUID.class);
-                    String employeeNo = rs.getString("employee_no");
-                    String name = rs.getString("name");
-                    String department = rs.getString("department");
-                    String cardSn = rs.getString("card_sn");
-                    MutableEmployee item = employees.computeIfAbsent(id, ignored -> new MutableEmployee(
-                            id, employeeNo, name, department, cardSn));
-                    item.routeIds.add(rs.getObject("route_id", UUID.class));
-                }, args.toArray());
-        List<PermissionEmployee> permissionRows = employees.values().stream()
-                .map(item -> new PermissionEmployee(item.id, item.employeeNo, item.name,
-                        item.department, item.cardSn, List.copyOf(item.routeIds)))
-                .toList();
+        List<PermissionEmployee> permissionRows = List.of();
         List<StopView> stopRows = jdbc.query("""
                 SELECT DISTINCT stop.id, stop.code, stop.name, stop.latitude, stop.longitude,
                        stop.radius_meters, stop.active, route_stop.stop_order
@@ -277,20 +216,11 @@ public class RouteService {
     @Transactional
     public void bumpForEmployee(UUID employeeId) {
         jdbc.update("""
-                UPDATE route SET permission_version = permission_version + 1, updated_at = now()
-                WHERE id IN (SELECT route_id FROM route_employee_permission WHERE employee_id = ?)
-                """, employeeId);
-        jdbc.update("""
-                UPDATE bus SET configuration_version = configuration_version + 1, updated_at = now()
-                WHERE id IN (
-                    SELECT DISTINCT assignment.bus_id
-                    FROM bus_route_assignment assignment
-                    JOIN route_employee_permission permission ON permission.route_id = assignment.route_id
-                    WHERE assignment.active AND permission.employee_id = ?
-                )
-                """, employeeId);
+            UPDATE bus SET configuration_version=configuration_version+1 WHERE id IN (
+              SELECT b.bus_id FROM ride_shift_bus b JOIN ride_shift_passenger p ON p.shift_id=b.shift_id
+                WHERE p.employee_id=?)
+            """,employeeId);
     }
-
     @Transactional(readOnly = true)
     public List<RouteSummary> eventRoutes(UUID eventId) {
         return jdbc.query("SELECT route.id, route.code, route.name FROM boarding_event_route link JOIN route ON route.id = link.route_id WHERE link.boarding_event_id = ? ORDER BY route.code",
@@ -305,17 +235,15 @@ public class RouteService {
 
     @Transactional(readOnly = true)
     public List<UUID> matchingRoutes(UUID busId, UUID employeeId) {
-        if (employeeId == null) return List.of();
+        if(employeeId==null) return List.of();
         return jdbc.query("""
-                SELECT assignment.route_id
-                FROM bus_route_assignment assignment
-                JOIN route_employee_permission permission ON permission.route_id = assignment.route_id
-                JOIN route ON route.id = assignment.route_id
-                WHERE assignment.bus_id = ? AND assignment.active AND route.active
-                  AND permission.employee_id = ?
-                """, (rs, row) -> rs.getObject(1, UUID.class), busId, employeeId);
+            select distinct s.route_id from ride_shift s join ride_shift_bus b on b.shift_id=s.id
+            join ride_shift_passenger p on p.shift_id=s.id where b.bus_id=? and p.employee_id=?
+              and p.revoked_at is null
+              and (now() at time zone 'Asia/Ho_Chi_Minh')::date between p.valid_from and p.valid_until
+              and (now() at time zone 'Asia/Ho_Chi_Minh')::date between b.valid_from and b.valid_until
+            """,(rs,row)->rs.getObject(1,UUID.class),busId,employeeId);
     }
-
     @Transactional
     public void linkEventRoutes(UUID eventId, List<UUID> routeIds) {
         for (UUID routeId : routeIds) {

@@ -1,62 +1,41 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#F4F7FB"
-    android:focusable="true"
-    android:focusableInTouchMode="true">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="24dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Bus Tracking"
-            android:textColor="#172033"
-            android:textSize="30sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/deviceStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="#FFFFFF"
-            android:padding="18dp"
-            android:text="Preparing device..."
-            android:textColor="#445064"
-            android:textSize="18sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:text="Swipe employee card"
-            android:textColor="#172033"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/scanResult"
-            android:layout_width="match_parent"
-            android:layout_height="160dp"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:padding="20dp"
-            android:text="Waiting for employee card"
-            android:textColor="#445064"
-            android:textSize="24sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/syncNow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="Sync now" />
+<?xml version="1.0" ?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#F4F7FB" android:focusable="true" android:focusableInTouchMode="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="76dp" android:gravity="center_vertical" android:paddingHorizontal="24dp" android:background="#003B80">
+        <ImageView android:layout_width="78dp" android:layout_height="40dp" android:padding="7dp" android:background="@drawable/panel_white" android:src="@drawable/fih_logo" android:scaleType="fitCenter" android:contentDescription="FIH"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="18dp" android:text="Bus Tracking" android:textColor="#FFFFFF" android:textSize="24sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/busTitle" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="24dp" android:text="等待車輛同步" android:textColor="#FFFFFF" android:textSize="18sp" android:maxLines="2" android:ellipsize="end"/>
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end">
+            <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold"/>
+            <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="MM月dd日 EEEE" android:format24Hour="MM月dd日 EEEE" android:textColor="#EAF2FB" android:textSize="12sp"/>
+        </LinearLayout>
     </LinearLayout>
-</ScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:padding="16dp" android:baselineAligned="false">
+        <ScrollView android:layout_width="0dp" android:layout_weight="22" android:layout_height="match_parent" android:fillViewport="true" android:background="@drawable/panel_white">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="系統狀態" android:textSize="20sp" android:textColor="#112D50" android:textStyle="bold" android:layout_marginBottom="16dp"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="定位確認中" android:textSize="15sp" android:textColor="#112D50" android:id="@+id/gpsStatus" android:layout_marginBottom="16dp" android:accessibilityLiveRegion="polite"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="網路確認中" android:textSize="15sp" android:textColor="#112D50" android:id="@+id/networkStatus" android:layout_marginBottom="16dp" android:accessibilityLiveRegion="polite"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="讀卡機確認中" android:textSize="15sp" android:textColor="#112D50" android:id="@+id/readerStatus" android:layout_marginBottom="16dp" android:accessibilityLiveRegion="polite"/>
+                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#DFE7F1" android:layout_marginBottom="12dp"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="授權資料同步" android:textSize="12sp" android:textColor="#112D50"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="尚未同步" android:textSize="16sp" android:textColor="#112D50" android:id="@+id/lastSync" android:layout_marginBottom="12dp"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="待上傳紀錄" android:textSize="12sp" android:textColor="#112D50"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textSize="16sp" android:textColor="#112D50" android:id="@+id/pendingCount" android:layout_marginBottom="12dp"/>
+                <Button android:id="@+id/syncNow" android:layout_width="match_parent" android:layout_height="48dp" android:text="立即同步" android:textSize="14sp" android:textColor="#003B80" android:backgroundTint="#EAF2FB"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="查看裝置詳情" android:textSize="12sp" android:textColor="#112D50" android:id="@+id/deviceStatus" android:gravity="center" android:minHeight="48dp" android:clickable="true" android:focusable="true"/>
+            </LinearLayout>
+        </ScrollView>
+        <Space android:layout_width="14dp" android:layout_height="1dp"/>
+        <LinearLayout android:id="@+id/scanPanel" android:layout_width="0dp" android:layout_weight="78" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp" android:background="@drawable/panel_waiting">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="員工乘車驗證" android:textSize="20sp" android:textColor="#112D50" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                <ImageView android:id="@+id/scanIcon" android:layout_width="96dp" android:layout_height="96dp" android:src="@drawable/ic_card" android:importantForAccessibility="no"/>
+                <TextView android:id="@+id/resultSymbol" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="56sp" android:textStyle="bold" android:visibility="gone" android:importantForAccessibility="no"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="請感應員工卡" android:textSize="42sp" android:textColor="#112D50" android:id="@+id/scanResult" android:gravity="center" android:textStyle="bold" android:layout_marginTop="10dp" android:accessibilityLiveRegion="assertive"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="將卡片靠近讀卡機，完成乘車驗證" android:textSize="18sp" android:textColor="#112D50" android:id="@+id/scanDetail" android:gravity="center" android:layout_marginTop="8dp"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="等待感應" android:textSize="16sp" android:textColor="#112D50" android:id="@+id/scanBadge" android:gravity="center" android:layout_marginTop="12dp" android:padding="8dp" android:background="@drawable/pill_blue"/>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="FIH 員工交通服務" android:textSize="12sp" android:textColor="#112D50" android:gravity="center" android:paddingBottom="8dp"/>
+</LinearLayout>

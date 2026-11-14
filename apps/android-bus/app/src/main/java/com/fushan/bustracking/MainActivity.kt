@@ -5,6 +5,12 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.view.View
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.location.LocationManager
+import java.text.SimpleDateFormat
+import java.util.Date
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.nfc.NfcAdapter
@@ -67,6 +73,14 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     private val latestScanId = AtomicLong()
     private var resetScanResult: Runnable? = null
     private var manualSyncId: UUID? = null
+    private var deviceDetails = ""
+    private var statusRequest = 0L
+    private val statusTicker = object : Runnable {
+        override fun run() {
+            refreshStatus()
+            mainHandler.postDelayed(this, 10_000L)
+        }
+    }
 
     private val foregroundPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -99,6 +113,13 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             },
         )
 
+        binding.deviceStatus.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("裝置詳情")
+                .setMessage(deviceDetails)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
         binding.syncNow.setOnClickListener {
             startManualSync()
         }
@@ -113,6 +134,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     override fun onResume() {
         super.onResume()
+        mainHandler.removeCallbacks(statusTicker)
+        mainHandler.post(statusTicker)
         DedicatedDeviceController.exitLockTask(this)
         binding.root.requestFocus()
         if (useCardLanReader) cardLanReader.start()
@@ -131,6 +154,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(statusTicker)
         nfcPm5Reader.stop()
         cardLanReader.stop()
         nfcAdapter?.disableReaderMode(this)
@@ -219,7 +243,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         Log.i(TAG, "Card detected")
         val scannedAt = System.currentTimeMillis()
         lifecycleScope.launch {
-            val decision = localStore.checkCard(cardSn)
+            val decision = localStore.checkCard(cardSn, scannedAt)
             runOnUiThread {
                 if (scanId == latestScanId.get()) {
                     showDecision(cardSn, decision, scanId)
@@ -239,29 +263,53 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     ) {
         when (decision.result) {
             "ALLOWED" -> {
-                binding.scanResult.setBackgroundColor(Color.parseColor("#DFF5E5"))
-                binding.scanResult.setTextColor(Color.parseColor("#176B2C"))
-                binding.scanResult.text =
-                    "ALLOWED\n${decision.employee?.employeeName}\n$cardSn"
-                toneGenerator.startTone(
-                    ToneGenerator.TONE_PROP_ACK,
-                    SUCCESS_TONE_DURATION_MS,
-                )
+                // Boarding may still be recorded, but only MATCH earns the success tone.
+                if (decision.rosterResult != null && decision.rosterResult != "MATCH") {
+                    val reason = when (decision.rosterResult) {
+                        "PENDING" -> "乘車登記待確認"
+                        "UNREGISTERED" -> "今日尚未登記"
+                        "MISMATCH" -> "與登記班次不同"
+                        else -> "不在此班次名單"
+                    }
+                    renderScan("允許搭乘 · 請確認", decision.employee?.employeeName.orEmpty(),
+                        listOf(reason, decision.shiftDescription.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                        R.drawable.panel_warning, "#7A5700", "!")
+                    playFailureTone()
+                } else {
+                    renderScan("驗證成功", decision.employee?.employeeName ?: cardSn,
+                        listOf("允許搭乘", decision.shiftDescription.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                        R.drawable.panel_success, "#176B2C", "✓")
+                    toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, SUCCESS_TONE_DURATION_MS)
+                }
             }
             "AUTH_DATA_NOT_READY" -> {
-                binding.scanResult.setBackgroundColor(Color.parseColor("#FFF3CD"))
-                binding.scanResult.setTextColor(Color.parseColor("#7A5700"))
-                binding.scanResult.text = "AUTH DATA NOT READY\n$cardSn"
+                renderScan("授權資料未就緒", "請聯絡管理人員或同步資料",
+                    listOf(cardSn, decision.rosterResult.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                    R.drawable.panel_warning, "#7A5700", "!")
                 playFailureTone()
             }
             else -> {
-                binding.scanResult.setBackgroundColor(Color.parseColor("#FDE2E2"))
-                binding.scanResult.setTextColor(Color.parseColor("#9A1B1B"))
-                binding.scanResult.text = "DENIED\n$cardSn"
+                renderScan("無法搭乘", "此卡片未獲授權",
+                    listOf("請聯絡管理人員", cardSn, decision.shiftDescription.orEmpty())
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    R.drawable.panel_denied, "#9A1B1B", "×")
                 playFailureTone()
             }
         }
         scheduleScanResultReset(scanId)
+    }
+
+    private fun renderScan(title: String, detail: String, badge: String,
+        background: Int, color: String, symbol: String? = null) {
+        binding.scanPanel.setBackgroundResource(background)
+        binding.scanResult.text = title
+        binding.scanResult.setTextColor(Color.parseColor(color))
+        binding.scanDetail.text = detail
+        binding.scanBadge.text = badge
+        binding.scanIcon.visibility = if (symbol == null) View.VISIBLE else View.GONE
+        binding.resultSymbol.visibility = if (symbol == null) View.GONE else View.VISIBLE
+        binding.resultSymbol.text = symbol
+        binding.resultSymbol.setTextColor(Color.parseColor(color))
     }
 
     private fun playFailureTone() {
@@ -274,7 +322,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     private fun startManualSync() {
         val workId = SyncScheduler.enqueueManualNow(this)
         manualSyncId = workId
-        binding.deviceStatus.text = "Synchronization scheduled"
+        binding.syncNow.isEnabled = false
+        binding.syncNow.text = "同步中…"
 
         val workInfo = WorkManager.getInstance(this).getWorkInfoByIdLiveData(workId)
         val observer = object : Observer<WorkInfo?> {
@@ -285,11 +334,13 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 if (manualSyncId != workId) return
 
                 manualSyncId = null
+                binding.syncNow.isEnabled = true
+                binding.syncNow.text = "立即同步"
                 refreshStatus()
                 if (state != WorkInfo.State.SUCCEEDED && !isFinishing) {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Synchronization failed")
-                        .setMessage("Unable to synchronize. Please check the connection and try again.")
+                        .setTitle("同步失敗")
+                        .setMessage("無法同步資料，請檢查網路後重試。")
                         .setPositiveButton(android.R.string.ok, null)
                         .show()
                 }
@@ -302,9 +353,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         resetScanResult?.let(mainHandler::removeCallbacks)
         resetScanResult = Runnable {
             if (scanId == latestScanId.get()) {
-                binding.scanResult.setBackgroundColor(Color.TRANSPARENT)
-                binding.scanResult.setTextColor(Color.parseColor("#445064"))
-                binding.scanResult.text = "Waiting for employee card"
+                renderScan("請感應員工卡", "將卡片靠近讀卡機，完成乘車驗證",
+                    "等待感應", R.drawable.panel_waiting, "#112D50")
             }
         }.also {
             mainHandler.postDelayed(it, SCAN_RESULT_DISPLAY_MS)
@@ -312,6 +362,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     }
 
     private fun refreshStatus() {
+        val request = ++statusRequest
         lifecycleScope.launch {
             val state = database.deviceState().get()
             val gpsPending = database.gps().pendingCount()
@@ -337,7 +388,35 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 nfcAdapter?.isEnabled != true -> "NFC disabled / $readerState"
                 else -> "Android NFC ready / $readerState"
             }
-            binding.deviceStatus.text = buildString {
+            if (request != statusRequest || isDestroyed) return@launch
+            binding.busTitle.text = listOfNotNull(state?.busCode, state?.routeNames?.takeIf { it.isNotBlank() })
+                .joinToString(" · ").ifBlank { "等待車輛同步" }
+            val connectivity = getSystemService(ConnectivityManager::class.java)
+            val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            binding.networkStatus.text = if (capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+                "● 網路已連線" else "○ 網路未確認"
+            val location = getSystemService(LocationManager::class.java)
+            val hasLocationPermission = ContextCompat.checkSelfPermission(this@MainActivity,
+                Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            binding.gpsStatus.text = when {
+                !hasLocationPermission -> "！定位權限未開啟"
+                !location.isProviderEnabled(LocationManager.GPS_PROVIDER) -> "！GPS 未開啟"
+                else -> "● GPS 已開啟"
+            }
+            val externalReady = usbReaderState == NfcPm5Reader.State.Ready ||
+                (useCardLanReader && cardLanState == CardLanReader.State.Ready)
+            binding.readerStatus.text = when {
+                externalReady || nfcAdapter?.isEnabled == true -> "● 讀卡機已就緒"
+                usbReaderState == NfcPm5Reader.State.PermissionRequired -> "！請允許 USB 存取"
+                usbReaderState == NfcPm5Reader.State.PermissionDenied -> "！USB 存取被拒絕"
+                usbReaderState == NfcPm5Reader.State.Connecting -> "○ 讀卡機連接中"
+                else -> "！讀卡機未就緒"
+            }
+            binding.lastSync.text = state?.permissionSyncedAt?.let {
+                SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date(it))
+            } ?: "尚未同步"
+            binding.pendingCount.text = "${gpsPending + eventPending} 筆"
+            deviceDetails = buildString {
                 append(state?.busCode ?: "Bus not synchronized")
                 if (!state?.routeNames.isNullOrBlank()) {
                     append(" / ")
@@ -396,7 +475,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 Intent(this, LocationTrackingService::class.java),
             )
         } else {
-            binding.deviceStatus.text = "Fine location permission is required"
+            binding.gpsStatus.text = "！定位權限未開啟"
         }
     }
 }

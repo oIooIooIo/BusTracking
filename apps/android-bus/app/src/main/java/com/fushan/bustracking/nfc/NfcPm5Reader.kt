@@ -174,14 +174,17 @@ class NfcPm5Reader(
                 throw IOException("USB reader is in use by another app")
             }
             while (current(session) && supportedDevice()?.deviceName == device.deviceName) {
+                val cycleStartedAt = SystemClock.elapsedRealtime()
                 val hf = query(deviceConnection, endpoints, Pm5Protocol.HF_CARD_INFO, session)
                 if (!current(session)) return
-                hfLatch.observe(hf)?.let(onCardDetected)
+                hfLatch.observe(hf, SystemClock.elapsedRealtime())?.let(onCardDetected)
                 val lf = query(deviceConnection, endpoints, Pm5Protocol.LF_READ, session)
                 if (!current(session)) return
-                lfLatch.observe(lf)?.let(onCardDetected)
+                lfLatch.observe(lf, SystemClock.elapsedRealtime())?.let(onCardDetected)
                 report(State.Ready, session)
-                Thread.sleep(250)
+                // USB response time counts toward the 200 ms target; slow firmware may exceed it.
+                val remaining = POLL_INTERVAL_MS - (SystemClock.elapsedRealtime() - cycleStartedAt)
+                if (remaining > 0) Thread.sleep(remaining)
             }
         } finally {
             runCatching { deviceConnection.releaseInterface(endpoints.usbInterface) }
@@ -269,5 +272,6 @@ class NfcPm5Reader(
 
     private companion object {
         const val TAG = "NfcPm5Reader"
+        const val POLL_INTERVAL_MS = 200L
     }
 }

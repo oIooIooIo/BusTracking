@@ -112,21 +112,19 @@ internal object Pm5Protocol {
     }
 }
 
-/** A timeout is not evidence that a card has been removed. */
+/** Each card may be accepted once per second, including while held on the reader. */
 internal class Pm5CardLatch {
-    private var lastCard: String? = null
-    private var absentCount = 0
+    private val acceptedAt = mutableMapOf<String, Long>()
 
-    fun observe(card: Pm5Protocol.Card): String? = when (card) {
-        is Pm5Protocol.Card.Present -> {
-            absentCount = 0
-            if (card.cardSn == lastCard) null else card.cardSn.also { lastCard = it }
-        }
-        Pm5Protocol.Card.Absent -> {
-            absentCount++
-            if (absentCount >= 2) lastCard = null
-            null
-        }
-        Pm5Protocol.Card.Pending -> null
+    fun observe(card: Pm5Protocol.Card, nowMillis: Long): String? {
+        if (card !is Pm5Protocol.Card.Present) return null
+        acceptedAt.entries.removeAll { nowMillis - it.value >= SAME_CARD_DELAY_MS }
+        if (acceptedAt.containsKey(card.cardSn)) return null
+        acceptedAt[card.cardSn] = nowMillis
+        return card.cardSn
+    }
+
+    companion object {
+        const val SAME_CARD_DELAY_MS = 1_000L
     }
 }

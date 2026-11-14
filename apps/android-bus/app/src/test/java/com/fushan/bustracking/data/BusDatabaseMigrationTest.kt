@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@org.robolectric.annotation.SQLiteMode(org.robolectric.annotation.SQLiteMode.Mode.LEGACY)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class BusDatabaseMigrationTest {
@@ -41,7 +42,7 @@ class BusDatabaseMigrationTest {
         createVersionOneDatabase()
 
         database = Room.databaseBuilder(context, BusDatabase::class.java, databaseName)
-            .addMigrations(BusDatabase.MIGRATION_1_2)
+            .addMigrations(BusDatabase.MIGRATION_1_2, BusDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 

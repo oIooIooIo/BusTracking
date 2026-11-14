@@ -117,26 +117,38 @@ class Pm5ProtocolTest {
     }
 
     @Test
-    fun sameCardRequiresTwoConfirmedAbsencesBeforeAnotherScan() {
+    fun heldCardIsAcceptedAgainAtOneSecond() {
         val latch = Pm5CardLatch()
         val card = Pm5Protocol.Card.Present("00112200")
-        assertEquals(card.cardSn, latch.observe(card))
-        assertNull(latch.observe(card))
-        assertNull(latch.observe(Pm5Protocol.Card.Absent))
-        assertNull(latch.observe(Pm5Protocol.Card.Pending))
-        assertNull(latch.observe(card))
-        latch.observe(Pm5Protocol.Card.Absent)
-        latch.observe(Pm5Protocol.Card.Absent)
-        assertEquals(card.cardSn, latch.observe(card))
+        assertEquals(card.cardSn,latch.observe(card,0))
+        for (time in listOf(200L,400L,600L,800L,999L)) assertNull(latch.observe(card,time))
+        assertEquals(card.cardSn,latch.observe(card,1000))
+        assertNull(latch.observe(card,1200))
+        assertEquals(card.cardSn,latch.observe(card,2000))
     }
 
     @Test
-    fun differentCardIsAcceptedWithoutWaitingForAnEmptyPoll() {
+    fun removingAndReinsertingCardDoesNotBypassOneSecondDelay() {
         val latch = Pm5CardLatch()
-        latch.observe(Pm5Protocol.Card.Present("00112200"))
-        assertEquals("11223344", latch.observe(Pm5Protocol.Card.Present("11223344")))
+        val card = Pm5Protocol.Card.Present("00112200")
+        latch.observe(card,0)
+        latch.observe(Pm5Protocol.Card.Absent,200)
+        latch.observe(Pm5Protocol.Card.Absent,400)
+        latch.observe(Pm5Protocol.Card.Pending,500)
+        assertNull(latch.observe(card,600))
+        assertEquals(card.cardSn,latch.observe(card,1000))
     }
 
+    @Test
+    fun anotherCardIsImmediateButReturningToFirstCardKeepsItsCooldown() {
+        val latch = Pm5CardLatch()
+        val a = Pm5Protocol.Card.Present("00112200")
+        val b = Pm5Protocol.Card.Present("11223344")
+        assertEquals(a.cardSn,latch.observe(a,0))
+        assertEquals(b.cardSn,latch.observe(b,200))
+        assertNull(latch.observe(a,400))
+        assertEquals(a.cardSn,latch.observe(a,1000))
+    }
     private fun hfPayload(uid: String): ByteArray = ByteArray(19).apply {
         this[0] = 1
         val bytes = hex(uid)

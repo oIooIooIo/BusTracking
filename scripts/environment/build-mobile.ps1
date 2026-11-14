@@ -72,7 +72,9 @@ try {
     Push-Location (Join-Path $repoRoot 'apps\android-bus')
     try {
         Write-Output "Building LOCAL Android APK using $environmentPath"
-        if ($UnitTestFilter) {
+        if ($UnitTestFilter -eq '*') {
+            & .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+        } elseif ($UnitTestFilter) {
             & .\gradlew.bat :app:testDebugUnitTest --tests $UnitTestFilter :app:assembleDebug
         } else {
             & .\gradlew.bat :app:assembleDebug

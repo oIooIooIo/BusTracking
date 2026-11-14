@@ -32,12 +32,15 @@ public class DeviceService {
     private final TrackingStore tracking;
     private final RouteService routes;
 
+    private final ShiftRosterService rosters;
+
     public DeviceService(
             EmployeeRepository employees,
             BoardingEventRepository events,
             DeviceRepository devices,
             TrackingStore tracking,
-            RouteService routes) {
+            RouteService routes, ShiftRosterService rosters) {
+        this.rosters = rosters;
         this.employees = employees;
         this.events = events;
         this.devices = devices;
@@ -60,7 +63,7 @@ public class DeviceService {
                         employee.cardSn(), employee.routeIds())).toList(),
                 config.stops().stream().map(stop -> new PermissionStop(
                         stop.id(), stop.code(), stop.name(), stop.latitude(), stop.longitude(),
-                        stop.radiusMeters(), stop.order())).toList());
+                        stop.radiusMeters(), stop.order())).toList(), rosters.forBus(device.getBus().getId()));
     }
 
     @Transactional
@@ -127,14 +130,16 @@ public class DeviceService {
                     input.accuracyMeters(), input.scannedAt(), input.locationRecordedAt());
             String eventType = input.eventType() == null ? "BOARDING" : input.eventType();
             String locationSource = input.locationSource() == null ? "UNAVAILABLE" : input.locationSource();
-            BoardingEvent saved = events.saveAndFlush(new BoardingEvent(
+            BoardingEvent saved = new BoardingEvent(
                     input.id(), device.getBus(), device, employee, input.cardSn().trim(),
                     input.result(), input.scannedAt(), input.permissionVersion(), eventType,
                     input.employeeNo() != null ? input.employeeNo() : employee == null ? null : employee.getEmployeeNo(),
                     input.employeeName() != null ? input.employeeName() : employee == null ? null : employee.getName(),
                     input.employeeDepartment() != null ? input.employeeDepartment() : employee == null ? null : employee.getDepartment(),
                     input.latitude(), input.longitude(), input.locationRecordedAt(), locationSource,
-                    input.accuracyMeters(), stopId));
+                    input.accuracyMeters(), stopId);
+            saved.recordShift(input.shiftId(), input.rosterResult());
+            events.saveAndFlush(saved);
             routes.linkEventRoutes(saved.getId(), matchedRoutes);
             accepted.add(input.id());
         }
@@ -172,6 +177,8 @@ public class DeviceService {
                 && Objects.equals(event.getEmployeeId(), input.employeeId())
                 && event.getCardSn().equals(input.cardSn().trim())
                 && event.getResult() == input.result()
+                && Objects.equals(event.getShiftId(), input.shiftId())
+                && Objects.equals(event.getRosterResult(), input.rosterResult())
                 && event.getScannedAt().equals(input.scannedAt())
                 && Objects.equals(event.getPermissionVersion(), input.permissionVersion())
                 && Objects.equals(event.getLatitude(), input.latitude())

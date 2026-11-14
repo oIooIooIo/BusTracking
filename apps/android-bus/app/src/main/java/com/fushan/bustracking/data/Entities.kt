@@ -20,6 +20,7 @@ data class DeviceStateEntity(
     @ColumnInfo(name = "bus_code") val busCode: String? = null,
     @ColumnInfo(name = "bus_name") val busName: String? = null,
     @ColumnInfo(name = "permission_synced_at") val permissionSyncedAt: Long? = null,
+    val roster: String? = null,
     @ColumnInfo(name = "dropped_gps_count") val droppedGpsCount: Long = 0,
 )
 
@@ -75,6 +76,8 @@ data class PendingBoardingEventEntity(
     val permissionVersion: Long?,
     @ColumnInfo(name = "event_type", defaultValue = "'BOARDING'")
     val eventType: String = "BOARDING",
+    val shiftId: String? = null,
+    val rosterResult: String? = null,
     @ColumnInfo(name = "employee_no_snapshot")
     val employeeNoSnapshot: String?,
     @ColumnInfo(name = "employee_name_snapshot")

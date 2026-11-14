@@ -30,6 +30,7 @@ class AdminManagementIntegrationTests {
     private static final String INACTIVE_EMPLOYEE = "00000000-0000-0000-0000-000000000204";
 
     @Autowired private MockMvc mvc;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate db;
 
     @Test
     void activeBusCannotBeRetiredUntilItsDeviceIsInactive() throws Exception {
@@ -55,6 +56,9 @@ class AdminManagementIntegrationTests {
 
     @Test
     void reassigningDeviceCreatesHistoryWithoutMovingOldBusData() throws Exception {
+        var spare=java.util.UUID.randomUUID();
+        String spareCode="TEST-"+spare;
+        db.update("insert into bus(id,code,name,active) values(?,?,?,false)",spare,spareCode,"Test spare");
         mvc.perform(put("/api/admin/v1/devices/{deviceId}", DEVICE_02)
                         .with(httpBasic("admin", "admin123"))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -64,10 +68,10 @@ class AdminManagementIntegrationTests {
                                 """))
                 .andExpect(status().isOk());
 
-        mvc.perform(put("/api/admin/v1/buses/{busId}", BUS_03)
+        mvc.perform(put("/api/admin/v1/buses/{busId}", spare)
                         .with(httpBasic("admin", "admin123"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"BUS-03\",\"name\":\"Maintenance Spare Bus\",\"active\":true,\"clearPermissions\":false}"))
+                        .content(("{\"code\":\"%s\",\"name\":\"Test spare\",\"active\":true,\"clearPermissions\":false}").formatted(spareCode)))
                 .andExpect(status().isOk());
 
         mvc.perform(put("/api/admin/v1/devices/{deviceId}", DEVICE_02)
@@ -76,16 +80,16 @@ class AdminManagementIntegrationTests {
                         .content("""
                                 {"hardwareSerial":"QCM2290-TEST0002",
                                  "busId":"%s","active":true}
-                                """.formatted(BUS_03)))
+                                """.formatted(spare)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.busCode", is("BUS-03")))
+                .andExpect(jsonPath("$.busCode", is(spareCode)))
                 .andExpect(jsonPath("$.deviceCode", is("ANDROID-TEST-02")));
 
         mvc.perform(get("/api/admin/v1/devices/{deviceId}/assignment-history", DEVICE_02)
                         .with(httpBasic("admin", "admin123")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(2)))
-                .andExpect(jsonPath("$[0].busCode", is("BUS-03")))
+                .andExpect(jsonPath("$[0].busCode", is(spareCode)))
                 .andExpect(jsonPath("$[1].busCode", is("BUS-02")));
     }
 

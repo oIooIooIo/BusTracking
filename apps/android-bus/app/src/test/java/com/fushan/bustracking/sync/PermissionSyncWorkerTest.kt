@@ -11,17 +11,17 @@ class PermissionSyncWorkerTest {
     }
 
     @Test
-    fun refreshIsNotDueBeforeFourHours() {
-        val hour = 60L * 60 * 1000
+    fun refreshIsNotDueBeforeFifteenMinutes() {
+        val minute = 60_000L
 
-        assertFalse(PermissionSyncWorker.isRefreshDue(lastSyncedAt = hour, now = 5 * hour - 1))
+        assertFalse(PermissionSyncWorker.isRefreshDue(lastSyncedAt = minute, now = 16 * minute - 1))
     }
 
     @Test
-    fun refreshIsDueAtFourHours() {
-        val hour = 60L * 60 * 1000
+    fun refreshIsDueAtFifteenMinutes() {
+        val minute = 60_000L
 
-        assertTrue(PermissionSyncWorker.isRefreshDue(lastSyncedAt = hour, now = 5 * hour))
+        assertTrue(PermissionSyncWorker.isRefreshDue(lastSyncedAt = minute, now = 16 * minute))
     }
 
     @Test
