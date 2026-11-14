@@ -62,7 +62,7 @@ class ShiftEditingIntegrationTests {
     }
 
     private RidePlanningApi.Shift details(String name,LocalDate start,LocalDate end,UUID bus,Set<UUID> people,List<UUID> stops) {
-        return new RidePlanningApi.Shift(name,null,"INBOUND",start,end,127,
+        return new RidePlanningApi.Shift(name,"INBOUND",start,end,
             LocalTime.of(7,20),LocalTime.of(7,10),LocalTime.of(8,10),Set.of(bus),people,Set.of(),Set.of(),stops);
     }
 

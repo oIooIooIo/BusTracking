@@ -174,7 +174,7 @@ export default function PlanningPanel({ client, employees, buses }: Props) {
             <Button type="primary" htmlType="submit">Add matching passengers</Button>
           </Form>
           {table(roster,[['employee_no','Employee no.'],['name','Name'],['source','Source'],['valid_until','Through']])}
-          <Form name="roster-members" disabled={rosterLoading || !!rosterError} layout="inline" onFinish={v=>save('shifts/'+rosterId+'/fixed-members','PUT',
+          <Form name="roster-members" disabled={rosterLoading || !!rosterError} layout="inline" onFinish={v=>save('shifts/'+rosterId+'/passengers','PUT',
             {start:date,employeeIds:v.employeeIds,include:v.action==='add'})}>
             {field('employeeIds','Passengers',staff,true)}
             {field('action','Change from selected date',[{value:'add',label:'Add'},{value:'remove',label:'Remove'}])}{submit}
@@ -199,7 +199,7 @@ export default function PlanningPanel({ client, employees, buses }: Props) {
           onFinish={async v=>{
             const registrationIds=(v.groups ?? []).flatMap((g:string)=>(groups.get(g) ?? []).filter(r=>!r.shift_id).map(r=>r.id))
             const details={name:v.name,stopIds:v.stopIds,direction:v.direction,start:v.start,end:v.end,
-              weekdays:127,departure:v.departure,startsAt:v.startsAt,endsAt:v.endsAt,busIds:v.busIds,
+              departure:v.departure,startsAt:v.startsAt,endsAt:v.endsAt,busIds:v.busIds,
               employeeIds:editingShiftId?[]:(v.employeeIds ?? []),
               pickupStops:editingShiftId?[]:(v.pickupStops ?? []),registrationIds:editingShiftId?[]:registrationIds}
             const saved=await save(editingShiftId?'shifts/'+editingShiftId:'shifts',editingShiftId?'PUT':'POST',

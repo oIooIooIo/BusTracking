@@ -137,28 +137,24 @@ public class RidePlanningApi {
             """,date,date);
     }
 
-    public record Shift(@NotBlank @Size(max=100) String name, UUID routeId,
+    public record Shift(@NotBlank @Size(max=100) String name,
         @NotNull String direction, @NotNull LocalDate start, @NotNull LocalDate end,
-        int weekdays, @NotNull LocalTime departure,
+        @NotNull LocalTime departure,
         @NotNull LocalTime startsAt, @NotNull LocalTime endsAt,
         @NotEmpty Set<UUID> busIds, @NotNull Set<UUID> employeeIds,
-        @NotNull Set<UUID> pickupStops, @NotNull Set<UUID> registrationIds, List<UUID> stopIds) {
-        public Shift(String name, UUID routeId, String direction, LocalDate start, LocalDate end, int weekdays,
-            LocalTime departure, LocalTime startsAt, LocalTime endsAt, Set<UUID> busIds, Set<UUID> employeeIds,
-            Set<UUID> pickupStops, Set<UUID> registrationIds) {
-            this(name,routeId,direction,start,end,weekdays,departure,startsAt,endsAt,busIds,employeeIds,pickupStops,registrationIds,null);
-        }
-    }
+        @NotNull Set<UUID> pickupStops, @NotNull Set<UUID> registrationIds,
+        @NotNull @Size(min=2) List<@NotNull UUID> stopIds) {}
 
     @GetMapping("/shifts")
     public List<Map<String,Object>> shifts(@RequestParam LocalDate date) {
         return db.queryForList("""
-            select s.*, (select string_agg(stop_name,' → ' order by stop_order) from ride_shift_stop where shift_id=s.id) as itinerary,
+            select s.id,s.name,s.direction,s.valid_from,s.valid_until,s.departure,s.starts_at,s.ends_at,s.superseded_from,
+              (select string_agg(stop_name,' → ' order by stop_order) from ride_shift_stop where shift_id=s.id) as itinerary,
               (select string_agg(b.code,', ' order by b.code) from ride_shift_bus a join bus b on b.id=a.bus_id
                 where a.shift_id=s.id and ? between a.valid_from and a.valid_until) as buses,
               (select count(*) from ride_shift_passenger p where p.revoked_at is null and p.shift_id=s.id
                 and ? between p.valid_from and p.valid_until) as passengers
-            from ride_shift s join route r on r.id=s.route_id where ? between s.valid_from and s.valid_until
+            from ride_shift s where ? between s.valid_from and s.valid_until
               and (s.superseded_from is null or ? < s.superseded_from)
               order by departure,name
             """, date,date,date,date);
@@ -178,14 +174,17 @@ public class RidePlanningApi {
             values(?,?,?,?,?,?,?,?,?,?)
             """,id,s.name(),s.direction(),routeId,s.start(),s.end(),127,s.departure(),s.startsAt(),s.endsAt());
         db.update("insert into ride_shift_stop select ?,rs.stop_id,rs.stop_order,stop.name from route_stop rs join stop on stop.id=rs.stop_id where rs.route_id=?",id,routeId);
-        assignBuses(id,s.busIds(),s.start(),s.end(),s.startsAt(),s.endsAt(),127);
+        assignBuses(id,s.busIds(),s.start(),s.end(),s.startsAt(),s.endsAt());
         insertPassengers(id,s);
         return id;
     }
 
     @GetMapping("/shifts/{id}")
     public Map<String,Object> shiftDetails(@PathVariable UUID id,@RequestParam LocalDate date) {
-        var result=db.queryForMap("select * from ride_shift where id=?",id);
+        var result=db.queryForMap("""
+            select id,name,direction,valid_from,valid_until,departure,starts_at,ends_at,superseded_from
+            from ride_shift where id=?
+            """,id);
         result.put("stopIds",db.queryForList("select stop_id from ride_shift_stop where shift_id=? order by stop_order",UUID.class,id));
         result.put("busIds",db.queryForList("select bus_id from ride_shift_bus where shift_id=? and ? between valid_from and valid_until order by bus_id",UUID.class,id,date));
         return result;
@@ -243,10 +242,8 @@ public class RidePlanningApi {
         return replacement;
     }
     private UUID createShiftRoute(Shift shift, UUID shiftId) {
-        if (shift.stopIds() == null) {
-            require(shift.routeId()!=null,"Select the shift stops");
-            return shift.routeId();
-        }
+        // Routes remain internal identifiers for historical scans; callers supply ordered stops only.
+        require(shift.stopIds()!=null,"Select the shift stops");
         require(shift.stopIds().stream().noneMatch(Objects::isNull),"Select a stop for each position");
         require(shift.stopIds().size()>=2,"Select at least two stops");
         require(new HashSet<>(shift.stopIds()).size()==shift.stopIds().size(),"A stop can appear only once");
@@ -265,7 +262,7 @@ public class RidePlanningApi {
     public List<Map<String,Object>> shiftStops(@PathVariable UUID id) {
         return db.queryForList("select stop_id,stop_name,stop_order from ride_shift_stop where shift_id=? order by stop_order",id);
     }
-    private void assignBuses(UUID id,Set<UUID> buses,LocalDate start,LocalDate end,LocalTime startsAt,LocalTime endsAt,int weekdays) {
+    private void assignBuses(UUID id,Set<UUID> buses,LocalDate start,LocalDate end,LocalTime startsAt,LocalTime endsAt) {
         for (UUID bus : new TreeSet<>(buses)) {
             db.queryForObject("select id from bus where id=? and active for update",UUID.class,bus);
             require(db.queryForObject("""
@@ -313,16 +310,18 @@ public class RidePlanningApi {
         require(batch.registrationIds().isEmpty() || ("OUTBOUND".equals(row.get("direction")) &&
             !ZonedDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).isBefore(
                 batch.date().atTime(15,0).atZone(ZoneId.of("Asia/Ho_Chi_Minh")))), "Dispatch after the registration cutoff");
-        insertPassengers(id,new Shift((String)row.get("name"),(UUID)row.get("route_id"),
-            (String)row.get("direction"),batch.date(),last,127,
+        insertPassengers(id,new Shift((String)row.get("name"),
+            (String)row.get("direction"),batch.date(),last,
             ((java.sql.Time)row.get("departure")).toLocalTime(),((java.sql.Time)row.get("starts_at")).toLocalTime(),
-            ((java.sql.Time)row.get("ends_at")).toLocalTime(),Set.of(),Set.of(),batch.pickupStops(),batch.registrationIds()));
+            ((java.sql.Time)row.get("ends_at")).toLocalTime(),Set.of(),Set.of(),batch.pickupStops(),batch.registrationIds(),
+            db.queryForList("select stop_id from ride_shift_stop where shift_id=? order by stop_order",UUID.class,id)));
         db.update("update bus set configuration_version=configuration_version+1 where id in (select bus_id from ride_shift_bus where shift_id=?)",id);
     }
-    public record FixedMemberChange(@NotNull LocalDate start,@NotEmpty Set<UUID> employeeIds,boolean include) {}
+    public record PassengerChange(@NotNull LocalDate start,@NotEmpty Set<UUID> employeeIds,boolean include) {}
 
-    @PutMapping("/shifts/{id}/fixed-members")
-    public void changeFixedMembers(@PathVariable UUID id,@Valid @RequestBody FixedMemberChange change) {
+    @PutMapping("/shifts/{id}/passengers")
+    public void changePassengers(@PathVariable UUID id,@Valid @RequestBody PassengerChange change) {
+        // FIXED is the persisted source for manually selected passengers, not a separate access rule.
         var dates=db.queryForMap("select valid_from,valid_until from ride_shift where id=? for update",id);
         LocalDate start=change.start(), end=((java.sql.Date)dates.get("valid_until")).toLocalDate();
         require(!start.isBefore(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))) && !start.isAfter(end)
@@ -364,7 +363,7 @@ public class RidePlanningApi {
         db.update("delete from ride_shift_bus where shift_id=? and valid_from>=?",id,start);
         db.update("update ride_shift_bus set valid_until=? where shift_id=? and valid_until>=?",start.minusDays(1),id,start);
         assignBuses(id,fleet.busIds(),start,end,((java.sql.Time)row.get("starts_at")).toLocalTime(),
-            ((java.sql.Time)row.get("ends_at")).toLocalTime(),(int)row.get("weekdays"));
+            ((java.sql.Time)row.get("ends_at")).toLocalTime());
     }
 
     private static void require(boolean valid,String message) {

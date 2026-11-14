@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -38,20 +39,37 @@ class AdminManagementIntegrationTests {
                         .with(httpBasic("admin", "admin123"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"code":"BUS-01","name":"Factory Bus 01","active":false,"clearPermissions":false}
+                                {"code":"BUS-01","name":"Factory Bus 01","active":false}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", is("Deactivate the bus device before retiring this bus")));
     }
 
     @Test
-    void inactiveEmployeesCannotBeGrantedInABatch() throws Exception {
+    void legacyVehiclePermissionEndpointsAndStorageAreRemoved() throws Exception {
         mvc.perform(post("/api/admin/v1/buses/{busId}/permissions/batch", BUS_01)
                         .with(httpBasic("admin", "admin123"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"employeeIds\":[\"%s\"]}".formatted(INACTIVE_EMPLOYEE)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Inactive employees cannot be granted boarding permission")));
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/v1/buses/{busId}/permissions",BUS_01)
+            .with(httpBasic("admin","admin123"))).andExpect(status().isNotFound());
+        mvc.perform(put("/api/admin/v1/buses/{busId}/permissions/{employeeId}",BUS_01,INACTIVE_EMPLOYEE)
+            .with(httpBasic("admin","admin123"))).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/admin/v1/buses/{busId}/permissions/{employeeId}",BUS_01,INACTIVE_EMPLOYEE)
+            .with(httpBasic("admin","admin123"))).andExpect(status().isNotFound());
+        org.junit.jupiter.api.Assertions.assertNull(db.queryForObject(
+            "select to_regclass('public.bus_employee_permission')::text",String.class));
+        org.junit.jupiter.api.Assertions.assertNotNull(db.queryForObject(
+            "select to_regclass('public.boarding_event')::text",String.class));
+        mvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.paths['/api/admin/v1/buses/{busId}/permissions']").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/admin/v1/buses/{busId}/permissions/{employeeId}']").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/admin/v1/buses/{busId}/permissions/batch']").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/device/v1/permissions'].get").exists())
+            .andExpect(jsonPath("$.components.schemas.BusUpdateInput.properties.clearPermissions").doesNotExist())
+            .andExpect(jsonPath("$.components.schemas.BusView.properties.permissionCount").doesNotExist());
     }
 
     @Test
@@ -71,7 +89,7 @@ class AdminManagementIntegrationTests {
         mvc.perform(put("/api/admin/v1/buses/{busId}", spare)
                         .with(httpBasic("admin", "admin123"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(("{\"code\":\"%s\",\"name\":\"Test spare\",\"active\":true,\"clearPermissions\":false}").formatted(spareCode)))
+                        .content(("{\"code\":\"%s\",\"name\":\"Test spare\",\"active\":true}").formatted(spareCode)))
                 .andExpect(status().isOk());
 
         mvc.perform(put("/api/admin/v1/devices/{deviceId}", DEVICE_02)

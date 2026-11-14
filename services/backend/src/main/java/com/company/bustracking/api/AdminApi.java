@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/admin/v1")
@@ -56,26 +54,6 @@ public class AdminApi {
     @PutMapping("/stops/{stopId}")
     com.company.bustracking.service.RouteService.StopView updateStop(@PathVariable UUID stopId,
             @Valid @RequestBody StopInput input) { return routes.updateStop(stopId, input.toService()); }
-    @GetMapping("/stops/{stopId}/routes")
-    List<com.company.bustracking.service.RouteService.RouteSummary> stopRoutes(@PathVariable UUID stopId) {
-        return routes.stopRoutes(stopId);
-    }
-
-    @GetMapping("/routes")
-    List<com.company.bustracking.service.RouteService.RouteView> routes() { return routes.routes(); }
-    @PostMapping("/routes") @ResponseStatus(HttpStatus.CREATED)
-    com.company.bustracking.service.RouteService.RouteView createRoute(@Valid @RequestBody RouteInput input) {
-        return routes.create(input.toService());
-    }
-    @PutMapping("/routes/{routeId}")
-    com.company.bustracking.service.RouteService.RouteView updateRoute(@PathVariable UUID routeId,
-            @Valid @RequestBody RouteInput input) { return routes.update(routeId, input.toService()); }
-    @GetMapping("/buses/{busId}/routes")
-    List<UUID> assignedRoutes(@PathVariable UUID busId) { return routes.assignedRoutes(busId); }
-    @PutMapping("/buses/{busId}/routes") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void assignRoutes(@PathVariable UUID busId, @Valid @RequestBody RouteAssignmentInput input) {
-        routes.assignRoutes(busId, input.routeIds());
-    }
 
     @GetMapping("/devices") List<DeviceView> devices() { return service.devices(); }
     @PostMapping("/devices") @ResponseStatus(HttpStatus.CREATED)
@@ -100,17 +78,6 @@ public class AdminApi {
         return service.updateEmployee(employeeId, input);
     }
 
-    @GetMapping("/buses/{busId}/permissions")
-    List<EmployeeView> permissions(@PathVariable UUID busId) { return service.permissions(busId); }
-    @PutMapping("/buses/{busId}/permissions/{employeeId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void grant(@PathVariable UUID busId, @PathVariable UUID employeeId) { service.grant(busId, employeeId); }
-    @PostMapping("/buses/{busId}/permissions/batch") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void grantBatch(@PathVariable UUID busId, @Valid @RequestBody PermissionBatchInput input) {
-        service.grantBatch(busId, input.employeeIds());
-    }
-    @DeleteMapping("/buses/{busId}/permissions/{employeeId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void revoke(@PathVariable UUID busId, @PathVariable UUID employeeId) { service.revoke(busId, employeeId); }
-
     @GetMapping("/buses/{busId}/gps-points")
     RouteHistory route(@PathVariable UUID busId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
@@ -128,9 +95,9 @@ public class AdminApi {
     public record BusInput(@NotBlank @Size(max = 50) String code,
             @NotBlank @Size(max = 100) String name, boolean active) {}
     public record BusUpdateInput(@NotBlank @Size(max = 50) String code,
-            @NotBlank @Size(max = 100) String name, boolean active, boolean clearPermissions) {}
+            @NotBlank @Size(max = 100) String name, boolean active) {}
     public record BusView(UUID id, String code, String name, String installedDeviceCode,
-            String installedHardwareSerial, boolean active, long permissionVersion, long permissionCount,
+            String installedHardwareSerial, boolean active, long permissionVersion,
             List<com.company.bustracking.service.RouteService.RouteSummary> routes,
             long desiredConfigurationVersion, Long appliedConfigurationVersion,
             boolean configurationSynced, Instant configurationAppliedAt) {}
@@ -154,15 +121,6 @@ public class AdminApi {
                     name, latitude, longitude, radiusMeters, active);
         }
     }
-    public record RouteInput(@NotBlank @Size(max = 50) String code,
-            @NotBlank @Size(max = 100) String name, boolean active,
-            @NotNull List<@NotNull UUID> stopIds) {
-        com.company.bustracking.service.RouteService.RouteInput toService() {
-            return new com.company.bustracking.service.RouteService.RouteInput(code, name, active, stopIds);
-        }
-    }
-    public record RouteAssignmentInput(@NotNull List<@NotNull UUID> routeIds) {}
-    public record PermissionBatchInput(@NotNull @Size(min = 1, max = 100) List<@NotNull UUID> employeeIds) {}
     public record RouteHistory(UUID busId, Instant from, Instant to, double dailyMileageKm,
             List<TrackingStore.RoutePoint> points) {}
     public record BoardingEventView(UUID id, UUID employeeId, String employeeNo, String employeeName,

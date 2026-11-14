@@ -74,18 +74,18 @@ function BusPanel({ client, buses, reload }: { client: Client; buses: Bus[]; rel
 
 function BusModal({ open, bus, client, reload, onClose }: { open: boolean; bus: Bus | null; client: Client; reload: () => Promise<void>; onClose: () => void }) {
   const [form] = Form.useForm(); const [saving, setSaving] = useState(false)
-  useEffect(() => { if (open) form.setFieldsValue(bus ? { code: bus.code, name: bus.name, active: bus.active, clearPermissions: false } : { code: '', name: '', active: true }) }, [open, bus, form])
-  const save = async (values: { code: string; name: string; active: boolean; clearPermissions?: boolean }) => {
+  useEffect(() => { if (open) form.setFieldsValue(bus ? { code: bus.code, name: bus.name, active: bus.active } : { code: '', name: '', active: true }) }, [open, bus, form])
+  const save = async (values: { code: string; name: string; active: boolean }) => {
     setSaving(true)
     try {
-      if (bus) await client.updateBus(bus.id, { code: values.code, name: values.name, active: values.active, clearPermissions: values.clearPermissions ?? false })
+      if (bus) await client.updateBus(bus.id, { code: values.code, name: values.name, active: values.active })
       else await client.createBus({ code: values.code, name: values.name, active: values.active })
       await reload(); message.success(bus ? 'Bus updated' : 'Bus added'); onClose()
     } catch (cause) { message.error(cause instanceof Error ? cause.message : 'Unable to save bus') } finally { setSaving(false) }
   }
-  const activeValue = Form.useWatch('active', form)
-  const reactivating = Boolean(bus && !bus.active && activeValue)
-  return <Modal open={open} title={bus ? 'Edit bus' : 'Add bus'} onCancel={onClose} onOk={() => form.submit()} confirmLoading={saving} destroyOnHidden><Form form={form} layout="vertical" onFinish={save}><Form.Item name="code" label="Bus code" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="name" label="Display name" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="active" valuePropName="checked"><Checkbox>Active</Checkbox></Form.Item>{reactivating && bus && bus.permissionCount > 0 && <Alert type="warning" showIcon message={`This bus has ${bus.permissionCount} existing permissions`} description={<Form.Item name="clearPermissions" valuePropName="checked" noStyle><Checkbox>Clear existing permissions when reactivating</Checkbox></Form.Item>} />}</Form></Modal>
+
+
+  return <Modal open={open} title={bus ? 'Edit bus' : 'Add bus'} onCancel={onClose} onOk={() => form.submit()} confirmLoading={saving} destroyOnHidden><Form form={form} layout="vertical" onFinish={save}><Form.Item name="code" label="Bus code" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="name" label="Display name" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="active" valuePropName="checked"><Checkbox>Active</Checkbox></Form.Item></Form></Modal>
 }
 
 function DevicePanel({ client, buses, devices, reload }: { client: Client; buses: Bus[]; devices: Device[]; reload: () => Promise<void> }) {

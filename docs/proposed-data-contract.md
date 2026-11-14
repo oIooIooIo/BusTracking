@@ -8,8 +8,11 @@ This document is retained to explain the original schema and synchronization
 decisions. It is not a complete description of the current application. For
 new implementation work, use the current Flyway migrations, backend API
 records, and [Routes and Boarding Location](routes-and-boarding-location.md).
-In particular, do not reintroduce direct employee-to-bus permission as the
-primary model or assume that a device is permanently assigned to one bus.
+Direct employee-to-bus permission, its management API and its table have been
+removed by V19. Authorization now uses shift passenger rosters; see
+[Ride planning](ride-planning.md). The device `/permissions` snapshot endpoint
+remains in use for shift synchronization. Do not reintroduce direct bus grants
+or assume that a device is permanently assigned to one bus.
 
 The original proposal supported only the initial Demo behavior:
 

@@ -12,8 +12,6 @@ import com.company.bustracking.api.AdminApi.EmployeeInput;
 import com.company.bustracking.api.AdminApi.EmployeeView;
 import com.company.bustracking.domain.BoardingEvent;
 import com.company.bustracking.domain.Bus;
-import com.company.bustracking.domain.BusEmployeePermission;
-import com.company.bustracking.domain.BusEmployeePermissionId;
 import com.company.bustracking.domain.Device;
 import com.company.bustracking.domain.DeviceAssignmentHistory;
 import com.company.bustracking.domain.Employee;
@@ -22,11 +20,9 @@ import com.company.bustracking.repository.BusRepository;
 import com.company.bustracking.repository.DeviceAssignmentHistoryRepository;
 import com.company.bustracking.repository.DeviceRepository;
 import com.company.bustracking.repository.EmployeeRepository;
-import com.company.bustracking.repository.PermissionRepository;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,20 +37,18 @@ public class AdminService {
     private final EmployeeRepository employees;
     private final DeviceRepository devices;
     private final DeviceAssignmentHistoryRepository assignmentHistory;
-    private final PermissionRepository permissions;
     private final BoardingEventRepository events;
     private final TrackingStore tracking;
     private final RouteService routes;
     private final JdbcTemplate jdbc;
 
     public AdminService(BusRepository buses, EmployeeRepository employees, DeviceRepository devices,
-            DeviceAssignmentHistoryRepository assignmentHistory, PermissionRepository permissions,
+            DeviceAssignmentHistoryRepository assignmentHistory,
             BoardingEventRepository events, TrackingStore tracking, RouteService routes, JdbcTemplate jdbc) {
         this.buses = buses;
         this.employees = employees;
         this.devices = devices;
         this.assignmentHistory = assignmentHistory;
-        this.permissions = permissions;
         this.events = events;
         this.tracking = tracking;
         this.routes = routes;
@@ -77,10 +71,6 @@ public class AdminService {
         validateBusIdentity(id, input.code());
         if (bus.isActive() && !input.active() && devices.existsByBus_IdAndActiveTrue(id)) {
             throw new IllegalArgumentException("Deactivate the bus device before retiring this bus");
-        }
-        if (!bus.isActive() && input.active() && input.clearPermissions() && permissions.countByBus_Id(id) > 0) {
-            permissions.deleteByBus_Id(id);
-            bus.incrementPermissionVersion();
         }
         bus.update(input.code().trim(), input.name().trim(), input.active());
         return toBusView(buses.save(bus));
@@ -155,50 +145,9 @@ public class AdminService {
         employee.update(input.employeeNo().trim(), input.name().trim(), input.department().trim(), input.cardSn().trim(), input.active());
         employees.save(employee);
         if (snapshotChanged) {
-            permissions.findByEmployee_Id(id).stream().map(BusEmployeePermission::getBus)
-                    .forEach(Bus::incrementPermissionVersion);
             routes.bumpForEmployee(id);
         }
         return toView(employee);
-    }
-
-    @Transactional(readOnly = true)
-    public List<EmployeeView> permissions(UUID busId) {
-        bus(busId);
-        return permissions.findByBus_IdOrderByEmployee_EmployeeNo(busId).stream()
-                .map(BusEmployeePermission::getEmployee).map(AdminService::toView).toList();
-    }
-
-    @Transactional
-    public void grant(UUID busId, UUID employeeId) { grantBatch(busId, List.of(employeeId)); }
-
-    @Transactional
-    public void grantBatch(UUID busId, List<UUID> employeeIds) {
-        Bus bus = bus(busId);
-        List<UUID> uniqueIds = new LinkedHashSet<>(employeeIds).stream().toList();
-        List<Employee> selected = uniqueIds.stream().map(this::employee).toList();
-        if (selected.stream().anyMatch(employee -> !employee.isActive())) {
-            throw new IllegalArgumentException("Inactive employees cannot be granted boarding permission");
-        }
-        boolean changed = false;
-        for (Employee employee : selected) {
-            BusEmployeePermissionId id = new BusEmployeePermissionId(busId, employee.getId());
-            if (!permissions.existsById(id)) {
-                permissions.save(new BusEmployeePermission(bus, employee));
-                changed = true;
-            }
-        }
-        if (changed) bus.incrementPermissionVersion();
-    }
-
-    @Transactional
-    public void revoke(UUID busId, UUID employeeId) {
-        Bus bus = bus(busId);
-        BusEmployeePermissionId id = new BusEmployeePermissionId(busId, employeeId);
-        if (permissions.existsById(id)) {
-            permissions.deleteById(id);
-            bus.incrementPermissionVersion();
-        }
     }
 
     @Transactional(readOnly = true)
@@ -272,7 +221,7 @@ public class AdminService {
         return new BusView(bus.getId(), bus.getCode(), bus.getName(),
                 installed == null ? null : installed.getDeviceCode(),
                 installed == null ? null : installed.getHardwareSerial(), bus.isActive(),
-                bus.getPermissionVersion(), permissions.countByBus_Id(bus.getId()),
+                bus.getPermissionVersion(),
                 routes.routeSummaries(bus.getId()), sync.desiredVersion(), sync.appliedVersion(),
                 sync.synced(), sync.appliedAt());
     }

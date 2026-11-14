@@ -1,5 +1,19 @@
 # 版本紀錄
 
+## 2026-11-14 — 移除舊版車輛乘客權限
+
+- 確認 LOCAL 舊 bus_employee_permission 表無其他資料表的外鍵或視圖依賴，透過 V19 刪除舊權限表；不使用 CASCADE，保留原有刷卡事件與快照。
+- 移除車輛乘客權限的查詢、單人／批次加入及移除 API，清除對應 JPA 實體、Repository 與服務方法；移除 BusUpdateInput.clearPermissions、BusView.permissionCount 及後台舊權限選項。
+- 員工異動仍會更新相關班次車輛設定版本。Android 現行 /api/device/v1/permissions 班次同步入口、本機快取及歷史升級路徑保留，無須更新 APK。
+- LOCAL 後端 38 項測試、前端 TypeScript 檢查及 Vite 建置通過。已套用 V19 並重啟後端；健康狀態 UP，實際 Swagger 已無舊車輛權限入口，移除前後均為 91 筆刷卡紀錄。
+
+## 2026-11-14 — 清理舊路線 API 與班次契約
+
+- 移除 Routes 管理、站點與 Routes 關聯查詢、Buses 綁定 Routes 的 API，並清除後台已停用的路線編輯元件及呼叫。
+- 班次建立／編輯改用必填且有順序的 stopIds，不再接受 routeId 選路線模式或 weekdays 設定；班次列表與明細不再回傳舊欄位。歷史及平板仍依賴的內部路線資料保留，無資料庫結構變更。
+- fixed-members 改為 PUT /api/admin/v1/planning/shifts/{id}/passengers，後台同步改用新名稱；舊路徑移除。
+- LOCAL 後端 38 項測試、前端 TypeScript 檢查與 Vite 建置通過。已重啟本機後端並確認健康狀態 UP、Swagger 200，實際 OpenAPI 不再包含指定舊入口及欄位，passengers 同時提供 GET／PUT。
+
 ## 2026-11-13 — Android 橫向刷卡介面
 
 - 採用 FIH 原始 Logo 與深藍品牌色，固定橫向；系統狀態與刷卡區依 22%／78% 分配可用寬度。

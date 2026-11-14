@@ -31,6 +31,7 @@ public class DeviceApi {
 
     @GetMapping("/permissions")
     PermissionSnapshot permissions(HttpServletRequest request) {
+        // This is the tablet's current shift snapshot endpoint, not legacy bus-level grants.
         return service.permissionSnapshot(device(request));
     }
 
