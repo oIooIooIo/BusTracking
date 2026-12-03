@@ -38,11 +38,11 @@ class BusDatabaseMigrationTest {
     }
 
     @Test
-    fun migration1To2_preservesRowsAndAddsRouteLocationDefaults() = runBlocking {
+    fun migration1To4_preservesPendingRowsAndAddsDefaults() = runBlocking {
         createVersionOneDatabase()
 
         database = Room.databaseBuilder(context, BusDatabase::class.java, databaseName)
-            .addMigrations(BusDatabase.MIGRATION_1_2, BusDatabase.MIGRATION_2_3)
+            .addMigrations(BusDatabase.MIGRATION_1_2, BusDatabase.MIGRATION_2_3, BusDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -62,6 +62,7 @@ class BusDatabaseMigrationTest {
         assertEquals("", event.routeIds)
         assertNull(event.latitude)
         assertNull(event.locationRecordedAt)
+        assertNull(event.rosterRevision)
     }
 
     private fun createVersionOneDatabase() {

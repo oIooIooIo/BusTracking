@@ -18,6 +18,22 @@ public class TrackingStore {
         this.jdbc = jdbc;
     }
 
+    public void lockDevice(UUID deviceId) {
+        jdbc.queryForObject("select id from device where id=? for update", UUID.class, deviceId);
+    }
+
+    public UUID busAt(UUID deviceId, Instant recordedAt, UUID currentBus, UUID snapshotBus) {
+        // Prefer the tablet's recorded bus when its assignment history corroborates it.
+        // Older queued events only have a timestamp and use the effective assignment.
+        return jdbc.query("""
+                select bus_id from device_assignment_history
+                where device_id=? and installed_at<=?
+                  and (bus_id=? or removed_at is null or ?<removed_at)
+                order by (bus_id=?::uuid) desc nulls last, installed_at desc limit 1
+                """, rs -> rs.next() ? rs.getObject(1, UUID.class) : currentBus,
+                deviceId, Timestamp.from(recordedAt), snapshotBus, Timestamp.from(recordedAt), snapshotBus);
+    }
+
     public InsertResult insert(UUID deviceId, UUID busId, GpsPointInput point) {
         int inserted = jdbc.update("""
                 INSERT INTO gps_point (

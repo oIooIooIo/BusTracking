@@ -22,8 +22,8 @@ android {
         applicationId = "com.fushan.bustracking"
         minSdk = 26
         targetSdk = 33
-        versionCode = 1
-        versionName = "0.1.0-demo"
+        versionCode = 2
+        versionName = "0.2.0-demo"
 
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
         buildConfigField("String", "DEVICE_API_KEY", "\"$deviceApiKey\"")

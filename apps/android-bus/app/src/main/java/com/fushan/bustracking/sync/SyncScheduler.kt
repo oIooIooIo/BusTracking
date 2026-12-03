@@ -66,8 +66,8 @@ object SyncScheduler {
         enqueueNow(context, manual = false)
     }
 
-    fun enqueuePermissionIfDue(context: Context) {
-        val request = permissionRequest(manual = false, force = false)
+    fun enqueuePermissionIfDue(context: Context, force: Boolean = false) {
+        val request = permissionRequest(manual = false, force = force)
         WorkManager.getInstance(context).enqueueUniqueWork(
             "bus-permission-sync-now",
             ExistingWorkPolicy.REPLACE,
@@ -75,25 +75,24 @@ object SyncScheduler {
         )
     }
 
-    fun enqueueManualNow(context: Context): UUID {
+    fun enqueueManualNow(context: Context): List<UUID> {
         val permissionRequest = permissionRequest(manual = true, force = true)
         val uploadRequest = uploadRequest(manual = true)
-        WorkManager.getInstance(context)
-            .beginUniqueWork(
-                "bus-manual-sync",
-                ExistingWorkPolicy.REPLACE,
-                permissionRequest,
-            )
-            .then(uploadRequest)
-            .enqueue()
-        return uploadRequest.id
+        val manager = WorkManager.getInstance(context)
+        manager.enqueueUniqueWork(
+            "bus-manual-permissions", ExistingWorkPolicy.REPLACE, permissionRequest,
+        )
+        manager.enqueueUniqueWork(
+            "bus-manual-upload", ExistingWorkPolicy.REPLACE, uploadRequest,
+        )
+        return listOf(permissionRequest.id, uploadRequest.id)
     }
 
     private fun enqueueNow(context: Context, manual: Boolean): UUID {
         val request = uploadRequest(manual)
         WorkManager.getInstance(context).enqueueUniqueWork(
             "bus-sync-now",
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             request,
         )
         return request.id

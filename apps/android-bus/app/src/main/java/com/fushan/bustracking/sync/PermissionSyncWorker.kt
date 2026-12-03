@@ -7,7 +7,11 @@ import com.fushan.bustracking.data.BusDatabase
 import com.fushan.bustracking.data.LocalStore
 import com.fushan.bustracking.device.DeviceIdentity
 import com.fushan.bustracking.network.DeviceApiClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 import kotlinx.coroutines.withContext
 
 class PermissionSyncWorker(
@@ -18,22 +22,43 @@ class PermissionSyncWorker(
     private val localStore = LocalStore(database)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val force = inputData.getBoolean(INPUT_FORCE_SYNC, false)
-        val lastSyncedAt = database.deviceState().get()?.permissionSyncedAt
-        if (!force && !isRefreshDue(lastSyncedAt, System.currentTimeMillis())) {
-            return@withContext Result.success()
-        }
+        syncLock.withLock {
+            val state = database.deviceState().get()
+            val force = inputData.getBoolean(INPUT_FORCE_SYNC, false)
+            val tag = state?.roster?.let { JSONObject(it).optString("etag") }
+                ?.takeIf(String::isNotBlank)
+            if (!force && runAttemptCount == 0 && tag != null &&
+                !isRefreshDue(state?.permissionSyncedAt, System.currentTimeMillis())
+            ) {
+                return@withLock Result.success()
+            }
 
-        val hardwareSerial = DeviceIdentity.value(applicationContext)
-            ?: return@withContext failureResult()
-        val api = DeviceApiClient(hardwareSerial = hardwareSerial)
-        try {
-            val snapshot = api.permissionSnapshot()
-            localStore.replacePermissions(snapshot)
-            api.acknowledgeConfiguration(snapshot.version)
-            Result.success()
-        } catch (exception: Exception) {
-            failureResult()
+            val serial = DeviceIdentity.value(applicationContext) ?: return@withLock failureResult()
+            val api = DeviceApiClient(hardwareSerial = serial)
+            try {
+                when (val response = api.offlineRoster(tag)) {
+                    is DeviceApiClient.OfflineRosterResponse.Updated -> {
+                        localStore.replacePermissions(response.snapshot)
+                        api.acknowledgeConfiguration(response.snapshot.version)
+                    }
+                    DeviceApiClient.OfflineRosterResponse.Unchanged -> {
+                        val version = checkNotNull(state?.permissionVersion)
+                        database.deviceState().markSynced(System.currentTimeMillis())
+                        api.acknowledgeConfiguration(version)
+                    }
+                    DeviceApiClient.OfflineRosterResponse.Unsupported -> {
+                        if (tag != null) return@withLock failureResult()
+                        val legacy = api.permissionSnapshot()
+                        localStore.replacePermissions(legacy)
+                        api.acknowledgeConfiguration(legacy.version)
+                    }
+                }
+                Result.success()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                failureResult()
+            }
         }
     }
 
@@ -45,6 +70,7 @@ class PermissionSyncWorker(
         }
 
     companion object {
+        private val syncLock = Mutex()
         const val INPUT_MANUAL_SYNC = "manual-sync"
         const val INPUT_FORCE_SYNC = "force-sync"
         const val REFRESH_INTERVAL_MINUTES = 15L

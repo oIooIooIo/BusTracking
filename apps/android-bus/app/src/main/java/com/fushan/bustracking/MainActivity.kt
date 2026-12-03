@@ -1,6 +1,7 @@
 package com.fushan.bustracking
 
 import android.Manifest
+import android.database.sqlite.SQLiteFullException
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -40,6 +41,7 @@ import com.fushan.bustracking.nfc.NfcPm5Reader
 import com.fushan.bustracking.sync.SyncScheduler
 import com.fushan.bustracking.tracking.LocationTrackingService
 import com.fushan.bustracking.tracking.ScanLocationProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
@@ -72,7 +74,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     private val toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
     private val latestScanId = AtomicLong()
     private var resetScanResult: Runnable? = null
-    private var manualSyncId: UUID? = null
+    private var manualSyncIds: List<UUID> = emptyList()
     private var deviceDetails = ""
     private var statusRequest = 0L
     private val statusTicker = object : Runnable {
@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
+        binding.root.keepScreenOn = true
         setContentView(binding.root)
         database = BusDatabase.get(this)
         localStore = LocalStore(database)
@@ -244,15 +247,28 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         val scannedAt = System.currentTimeMillis()
         lifecycleScope.launch {
             val decision = localStore.checkCard(cardSn, scannedAt)
-            runOnUiThread {
-                if (scanId == latestScanId.get()) {
-                    showDecision(cardSn, decision, scanId)
-                }
+            val capture = try {
+                scanLocationProvider.capture()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                Log.w(TAG, "Location unavailable during card scan", exception)
+                ScanLocationProvider.Capture(null, "UNAVAILABLE")
             }
-            val capture = scanLocationProvider.capture()
-            localStore.recordBoarding(cardSn, decision, scannedAt, capture)
+            try {
+                localStore.recordBoarding(cardSn, decision, scannedAt, capture)
+            } catch (full: SQLiteFullException) {
+                if (scanId == latestScanId.get()) {
+                    renderScan("無法儲存刷卡", "裝置儲存空間不足，請通知管理員", "刷卡未記錄",
+                        R.drawable.panel_warning, "#7A5700", "!")
+                    playFailureTone()
+                    scheduleScanResultReset(scanId)
+                }
+                return@launch
+            }
+            if (scanId == latestScanId.get()) showDecision(cardSn, decision, scanId)
             SyncScheduler.enqueueNow(this@MainActivity)
-            runOnUiThread { refreshStatus() }
+            refreshStatus()
         }
     }
 
@@ -283,7 +299,15 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 }
             }
             "AUTH_DATA_NOT_READY" -> {
-                renderScan("授權資料未就緒", "請聯絡管理人員或同步資料",
+                val detail = when (decision.rosterResult) {
+                    "DAILY_NOT_SYNCED" -> "今日登記未同步，請人工確認"
+                    "AMBIGUOUS_SHIFT" -> "同時符合多個班次，請人工確認"
+                    "NO_SHIFT" -> "目前時段沒有適用班次"
+                    "CLOCK_BEFORE_SYNC" -> "裝置時間異常，請檢查日期與時間"
+                    "STALE" -> "單日名單已過期，請同步"
+                    else -> "請聯絡管理人員或同步資料"
+                }
+                renderScan("授權資料未就緒", detail,
                     listOf(cardSn, decision.rosterResult.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
                     R.drawable.panel_warning, "#7A5700", "!")
                 playFailureTone()
@@ -320,33 +344,41 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     }
 
     private fun startManualSync() {
-        val workId = SyncScheduler.enqueueManualNow(this)
-        manualSyncId = workId
+        val workIds = SyncScheduler.enqueueManualNow(this)
+        manualSyncIds = workIds
         binding.syncNow.isEnabled = false
         binding.syncNow.text = "同步中…"
+        val outcomes = mutableMapOf<UUID, WorkInfo.State>()
+        val manager = WorkManager.getInstance(this)
+        workIds.forEach { id ->
+            val workInfo = manager.getWorkInfoByIdLiveData(id)
+            workInfo.observe(this, object : Observer<WorkInfo?> {
+                override fun onChanged(value: WorkInfo?) {
+                    val state = value?.state ?: return
+                    if (!state.isFinished) return
+                    workInfo.removeObserver(this)
+                    if (manualSyncIds != workIds) return
+                    outcomes[id] = state
+                    if (outcomes.size != workIds.size) return
 
-        val workInfo = WorkManager.getInstance(this).getWorkInfoByIdLiveData(workId)
-        val observer = object : Observer<WorkInfo?> {
-            override fun onChanged(value: WorkInfo?) {
-                val state = value?.state ?: return
-                if (!state.isFinished) return
-                workInfo.removeObserver(this)
-                if (manualSyncId != workId) return
-
-                manualSyncId = null
-                binding.syncNow.isEnabled = true
-                binding.syncNow.text = "立即同步"
-                refreshStatus()
-                if (state != WorkInfo.State.SUCCEEDED && !isFinishing) {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("同步失敗")
-                        .setMessage("無法同步資料，請檢查網路後重試。")
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show()
+                    manualSyncIds = emptyList()
+                    binding.syncNow.isEnabled = true
+                    binding.syncNow.text = "立即同步"
+                    refreshStatus()
+                    val failures = listOfNotNull(
+                        "乘客名單".takeIf { outcomes[workIds[0]] != WorkInfo.State.SUCCEEDED },
+                        "刷卡／GPS 上傳".takeIf { outcomes[workIds[1]] != WorkInfo.State.SUCCEEDED },
+                    )
+                    if (failures.isNotEmpty() && !isFinishing) {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("部分資料未完成同步")
+                            .setMessage(failures.joinToString("、") + "，請檢查連線後重試。")
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    }
                 }
-            }
+            })
         }
-        workInfo.observe(this, observer)
     }
 
     private fun scheduleScanResultReset(scanId: Long) {
@@ -367,6 +399,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             val state = database.deviceState().get()
             val gpsPending = database.gps().pendingCount()
             val eventPending = database.boardingEvents().pendingCount()
+            val uploadRejected = database.boardingEvents().rejectedCount() + database.gps().rejectedCount()
             val readerState = when (val usbState = usbReaderState) {
                 NfcPm5Reader.State.Connecting -> "NFC-PM5 connecting"
                 NfcPm5Reader.State.PermissionRequired -> "Allow USB access to use NFC-PM5"
@@ -415,7 +448,13 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             binding.lastSync.text = state?.permissionSyncedAt?.let {
                 SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date(it))
             } ?: "尚未同步"
-            binding.pendingCount.text = "${gpsPending + eventPending} 筆"
+            val storageWarning = filesDir.usableSpace < 2 * LocationTrackingService.GPS_STORAGE_RESERVE_BYTES
+            binding.pendingCount.text = "${gpsPending + eventPending} 筆" +
+                when {
+                    storageWarning -> " · 空間不足"
+                    uploadRejected > 0 -> " · 需查核"
+                    else -> ""
+                }
             deviceDetails = buildString {
                 append(state?.busCode ?: "Bus not synchronized")
                 if (!state?.routeNames.isNullOrBlank()) {
@@ -435,6 +474,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 append(gpsPending)
                 append(" / Pending events: ")
                 append(eventPending)
+                append("\nUpload requires review: ")
+                append(uploadRejected)
                 append("\nDropped GPS: ")
                 append(state?.droppedGpsCount ?: 0)
             }

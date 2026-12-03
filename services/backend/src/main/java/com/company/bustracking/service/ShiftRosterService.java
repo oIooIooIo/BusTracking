@@ -13,7 +13,10 @@ public class ShiftRosterService {
     public record Roster(LocalDate date, boolean scheduled, List<Map<String,Object>> shifts) {}
 
     public Roster forBus(UUID bus) {
-        LocalDate date = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        return forBus(bus, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));
+    }
+
+    Roster forBus(UUID bus, LocalDate date) {
         boolean scheduled = true;
         var shifts = db.queryForList("""
             select s.id, s.name, s.route_id, s.direction, s.departure::text, s.starts_at::text, s.ends_at::text

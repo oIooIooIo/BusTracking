@@ -14,6 +14,7 @@ import com.company.bustracking.domain.BoardingEvent;
 import com.company.bustracking.domain.Device;
 import com.company.bustracking.domain.Employee;
 import com.company.bustracking.repository.BoardingEventRepository;
+import com.company.bustracking.repository.BusRepository;
 import com.company.bustracking.repository.DeviceRepository;
 import com.company.bustracking.repository.EmployeeRepository;
 import java.time.Instant;
@@ -29,6 +30,7 @@ public class DeviceService {
     private final EmployeeRepository employees;
     private final BoardingEventRepository events;
     private final DeviceRepository devices;
+    private final BusRepository buses;
     private final TrackingStore tracking;
     private final RouteService routes;
 
@@ -38,12 +40,14 @@ public class DeviceService {
             EmployeeRepository employees,
             BoardingEventRepository events,
             DeviceRepository devices,
+            BusRepository buses,
             TrackingStore tracking,
             RouteService routes, ShiftRosterService rosters) {
         this.rosters = rosters;
         this.employees = employees;
         this.events = events;
         this.devices = devices;
+        this.buses = buses;
         this.tracking = tracking;
         this.routes = routes;
     }
@@ -84,7 +88,8 @@ public class DeviceService {
                 continue;
             }
             TrackingStore.InsertResult result =
-                    tracking.insert(device.getId(), device.getBus().getId(), point);
+                    tracking.insert(device.getId(),
+                            tracking.busAt(device.getId(), point.recordedAt(), device.getBus().getId(), point.snapshotBusId()), point);
             if (result == TrackingStore.InsertResult.CONFLICT) {
                 rejected.add(new RejectedGpsPoint(
                         point.sequenceNo(), "SEQUENCE_CONFLICT", false));
@@ -97,6 +102,8 @@ public class DeviceService {
 
     @Transactional
     public UploadEventResult uploadEvents(Device device, List<BoardingEventInput> inputs) {
+        // Serialize event retries from the same device before checking event IDs.
+        tracking.lockDevice(device.getId());
         touch(device);
         List<UUID> accepted = new ArrayList<>();
         List<RejectedEvent> rejected = new ArrayList<>();
@@ -123,15 +130,16 @@ public class DeviceService {
                 rejected.add(new RejectedEvent(input.id(), "INVALID_LOCATION", false));
                 continue;
             }
+            UUID busId = tracking.busAt(device.getId(), input.scannedAt(), device.getBus().getId(), input.snapshotBusId());
             List<UUID> matchedRoutes = input.routeIds() == null || input.routeIds().isEmpty()
-                    ? routes.matchingRoutes(device.getBus().getId(), input.employeeId())
+                    ? routes.matchingRoutes(busId, input.employeeId())
                     : input.routeIds();
             UUID stopId = routes.nearestStop(matchedRoutes, input.latitude(), input.longitude(),
                     input.accuracyMeters(), input.scannedAt(), input.locationRecordedAt());
             String eventType = input.eventType() == null ? "BOARDING" : input.eventType();
             String locationSource = input.locationSource() == null ? "UNAVAILABLE" : input.locationSource();
             BoardingEvent saved = new BoardingEvent(
-                    input.id(), device.getBus(), device, employee, input.cardSn().trim(),
+                    input.id(), buses.getReferenceById(busId), device, employee, input.cardSn().trim(),
                     input.result(), input.scannedAt(), input.permissionVersion(), eventType,
                     input.employeeNo() != null ? input.employeeNo() : employee == null ? null : employee.getEmployeeNo(),
                     input.employeeName() != null ? input.employeeName() : employee == null ? null : employee.getName(),
@@ -139,6 +147,7 @@ public class DeviceService {
                     input.latitude(), input.longitude(), input.locationRecordedAt(), locationSource,
                     input.accuracyMeters(), stopId);
             saved.recordShift(input.shiftId(), input.rosterResult());
+            saved.recordRosterRevision(input.rosterRevision());
             events.saveAndFlush(saved);
             routes.linkEventRoutes(saved.getId(), matchedRoutes);
             accepted.add(input.id());
@@ -173,12 +182,12 @@ public class DeviceService {
 
     private boolean same(BoardingEvent event, Device device, BoardingEventInput input) {
         return event.getDeviceId().equals(device.getId())
-                && event.getBusId().equals(device.getBus().getId())
                 && Objects.equals(event.getEmployeeId(), input.employeeId())
                 && event.getCardSn().equals(input.cardSn().trim())
                 && event.getResult() == input.result()
                 && Objects.equals(event.getShiftId(), input.shiftId())
                 && Objects.equals(event.getRosterResult(), input.rosterResult())
+                && Objects.equals(event.getRosterRevision(), input.rosterRevision())
                 && event.getScannedAt().equals(input.scannedAt())
                 && Objects.equals(event.getPermissionVersion(), input.permissionVersion())
                 && Objects.equals(event.getLatitude(), input.latitude())

@@ -48,6 +48,7 @@ data class PendingGpsEntity(
     val sequenceNo: Long,
     @ColumnInfo(name = "recorded_at")
     val recordedAt: Long,
+    val snapshotBusId: String? = null,
     val latitude: Double,
     val longitude: Double,
     @ColumnInfo(name = "accuracy_meters")
@@ -78,6 +79,8 @@ data class PendingBoardingEventEntity(
     val eventType: String = "BOARDING",
     val shiftId: String? = null,
     val rosterResult: String? = null,
+    val rosterRevision: String? = null,
+    val snapshotBusId: String? = null,
     @ColumnInfo(name = "employee_no_snapshot")
     val employeeNoSnapshot: String?,
     @ColumnInfo(name = "employee_name_snapshot")

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Form, Input, Modal, Popconfirm, Spin, Select, Space, Table, Tabs, Tag } from 'antd'
 import dayjs from 'dayjs'
-import { api, type Employee, type Bus, type Stop } from './api'
+import { api, type Employee, type Bus, type Stop, type RegistrationOptions } from './api'
 
 type Row = Record<string, string>
 type ShiftDetails = {
@@ -32,6 +32,7 @@ export default function PlanningPanel({ client, employees, buses }: Props) {
   const [status,setStatus] = useState('')
   const [data,setData] = useState<{ stops: Stop[]; times: {departure:string;active:boolean}[];
     pickups: Row[]; registrations: Row[]; shifts: Row[] }>()
+  const [registrationChoices, setRegistrationChoices] = useState<{ options?: RegistrationOptions; error?: string }>({})
   const [shift] = Form.useForm()
   const selectedStopIds = Form.useWatch('stopIds',shift) as string[] | undefined
   const selectedDeparture = Form.useWatch('departure',shift) as string | undefined
@@ -74,6 +75,13 @@ export default function PlanningPanel({ client, employees, buses }: Props) {
       }).catch(e => { if (current) setError(String(e)) })
     return () => { current = false }
   },[client,date,revision])
+  useEffect(() => {
+    let current = true
+    client.registrationOptions()
+      .then(options => { if (current) setRegistrationChoices({ options }) })
+      .catch(err => { if (current) setRegistrationChoices({ error: String(err) }) })
+    return () => { current = false }
+  }, [client, revision])
   async function save(path:string,method:string,body:unknown) {
     try {
       await client.planning(path,method,body)
@@ -99,7 +107,12 @@ export default function PlanningPanel({ client, employees, buses }: Props) {
   const stopOptions = data.stops.map(s=>({value:s.id,label:s.name+' · '+s.code}))
   const homeStops = stopOptions
   const staff = employees.filter(e=>e.active).map(e=>({value:e.id,label:e.employeeNo+' · '+e.name}))
-  const times = data.times.filter(t=>t.active).map(t=>({value:t.departure,label:t.departure.slice(0,5)}))
+  const registrationStops = (registrationChoices.options?.stops ?? []).map(stop => ({
+    value: stop.id, label: `${stop.name} · ${stop.code}`,
+  }))
+  const registrationTimes = (registrationChoices.options?.departures ?? []).map(departure => ({
+    value: departure, label: departure.slice(0, 5),
+  }))
   const groups = new Map<string,Row[]>()
   for (const row of data.registrations) {
     const key = [row.departure,row.origin_id,row.destination_id].join('/')
@@ -238,10 +251,16 @@ export default function PlanningPanel({ client, employees, buses }: Props) {
       {key:'registration',label:'Daily registrations',children:<>
         {demand.map(group=><p key={group.value}>{group.label}</p>)}
         {table(data.registrations,[['employee_no','Employee no.'],['employee_name','Name'],['department','Department'],['project','Project'],['origin_name','From'],['destination_name','To'],['departure','Departure']])}
-        <Form layout="vertical" onFinish={v=>save('registrations/'+date,'PUT',v)}>
-          {field('employeeId','Employee',staff)}{input('project','Project')}{field('origin','Boarding stop',stopOptions)}
-          {field('destination','Destination',homeStops)}{field('departure','Departure',times)}{submit}
-        </Form></>},
+        {registrationChoices.options
+          ? <Form layout="vertical" onFinish={v=>save('registrations/'+date,'PUT',v)}>
+              {field('employeeId','Employee',staff)}{input('project','Project')}
+              {field('origin','Boarding stop',registrationStops)}{field('destination','Destination',registrationStops)}
+              {field('departure','Departure',registrationTimes)}{submit}
+            </Form>
+          : registrationChoices.error
+            ? <Alert type="error" message="Could not load registration options" description={registrationChoices.error} />
+            : <Spin />
+        }</>},
       {key:'pickup',label:'Accommodation',children:<>
         {homeStops.map(s=>{const count=data.pickups.filter(r=>r.stop_id===s.value && !r.ended_at).length
           return count ? <Tag key={s.value}>{s.label} · {count}</Tag> : null})}

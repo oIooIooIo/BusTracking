@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import java.util.UUID
 
 class LocalStore(private val database: BusDatabase) {
+    @Volatile private var parsedRoster: Pair<String, OfflineRoster>? = null
     suspend fun recordLocation(location: Location): Long {
         return database.withTransaction {
             val current = database.deviceState().get() ?: DeviceStateEntity()
@@ -14,6 +15,7 @@ class LocalStore(private val database: BusDatabase) {
                 PendingGpsEntity(
                     sequenceNo = next,
                     recordedAt = location.time,
+                    snapshotBusId = current.busId,
                     latitude = location.latitude,
                     longitude = location.longitude,
                     accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
@@ -26,7 +28,13 @@ class LocalStore(private val database: BusDatabase) {
     suspend fun checkCard(cardSn: String, scannedAt: Long = System.currentTimeMillis()): CardDecision {
         val state = database.deviceState().get()
         state?.roster?.let { raw ->
+            parsedRoster?.takeIf { it.first == raw }?.let { return it.second.check(cardSn, scannedAt, state) }
             val roster = org.json.JSONObject(raw)
+            if (roster.has("etag")) {
+                val offline = OfflineRoster(roster)
+                parsedRoster = raw to offline
+                return offline.check(cardSn, scannedAt, state)
+            }
             if (roster.getBoolean("scheduled")) {
                 val now = java.time.Instant.ofEpochMilli(scannedAt).atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
                 // A roster is a daily snapshot; never reuse yesterday's authorization offline.
@@ -97,6 +105,8 @@ class LocalStore(private val database: BusDatabase) {
                 accuracyMeters = location?.takeIf { it.hasAccuracy() }?.accuracy,
                 shiftId = decision.shiftId,
                 rosterResult = decision.rosterResult,
+                rosterRevision = decision.rosterRevision,
+                snapshotBusId = decision.snapshotBusId,
                 routeIds = decision.routeIds,
             ),
         )
@@ -104,6 +114,8 @@ class LocalStore(private val database: BusDatabase) {
     }
 
     suspend fun replacePermissions(snapshot: PermissionSnapshotData) {
+        val roster = snapshot.roster?.let { org.json.JSONObject(it) }
+        val offline = roster?.takeIf { it.has("etag") }?.let(::OfflineRoster)
         // Commit roster, identity data and version together so a scan sees one snapshot.
         database.withTransaction {
             database.permissions().clear()
@@ -117,8 +129,8 @@ class LocalStore(private val database: BusDatabase) {
                     busCode = snapshot.busCode,
                     busName = snapshot.busName,
                     routeIds = snapshot.routes.joinToString(",") { it.id },
-                    routeNames = snapshot.roster?.let { raw ->
-                        val shifts = org.json.JSONObject(raw).getJSONArray("shifts")
+                    routeNames = offline?.shiftDescriptions ?: roster?.let { json ->
+                        val shifts = json.getJSONArray("shifts")
                         (0 until shifts.length()).joinToString("\n") { describeShift(shifts.getJSONObject(it)) }
                     } ?: snapshot.routes.joinToString(", ") { it.name },
                     permissionSyncedAt = System.currentTimeMillis(),
@@ -127,17 +139,10 @@ class LocalStore(private val database: BusDatabase) {
         }
     }
 
-    suspend fun pruneOldGps() {
-        val cutoff = System.currentTimeMillis() - THIRTY_DAYS_MS
+    suspend fun recordSkippedGps() {
         database.withTransaction {
-            val dropped = database.gps().countOlderThan(cutoff)
-            if (dropped > 0) {
-                database.gps().deleteOlderThan(cutoff)
-                val current = database.deviceState().get() ?: DeviceStateEntity()
-                database.deviceState().put(
-                    current.copy(droppedGpsCount = current.droppedGpsCount + dropped),
-                )
-            }
+            val state = database.deviceState().get() ?: DeviceStateEntity()
+            database.deviceState().put(state.copy(droppedGpsCount = state.droppedGpsCount + 1))
         }
     }
 
@@ -149,6 +154,8 @@ class LocalStore(private val database: BusDatabase) {
         val shiftId: String? = null,
         val rosterResult: String? = null,
         val shiftDescription: String? = null,
+        val rosterRevision: String? = null,
+        val snapshotBusId: String? = null,
     )
 
     data class PermissionSnapshotData(
@@ -163,16 +170,4 @@ class LocalStore(private val database: BusDatabase) {
 
     data class RouteData(val id: String, val code: String, val name: String)
 
-    private fun describeShift(shift: org.json.JSONObject): String {
-        val departure = shift.optString("departure").take(5)
-        val stops = shift.optJSONArray("stops")
-        val itinerary = if (stops == null) "" else (0 until stops.length()).joinToString(" → ") {
-            stops.getJSONObject(it).getString("stop_name")
-        }
-        return listOf(departure, shift.optString("name"), itinerary).filter { it.isNotBlank() }.joinToString(" | ")
-    }
-
-    companion object {
-        private const val THIRTY_DAYS_MS = 30L * 24 * 60 * 60 * 1000
-    }
 }

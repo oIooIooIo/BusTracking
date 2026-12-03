@@ -10,6 +10,9 @@ interface DeviceStateDao {
     @Query("SELECT * FROM device_state WHERE id = 1")
     suspend fun get(): DeviceStateEntity?
 
+    @Query("UPDATE device_state SET permission_synced_at = :time WHERE id = 1")
+    suspend fun markSynced(time: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(state: DeviceStateEntity)
 }
@@ -59,14 +62,11 @@ interface GpsDao {
     """)
     suspend fun markAttempt(sequenceNos: List<Long>, attemptedAt: Long)
 
-    @Query("SELECT COUNT(*) FROM pending_gps WHERE recorded_at < :cutoff")
-    suspend fun countOlderThan(cutoff: Long): Long
-
-    @Query("DELETE FROM pending_gps WHERE recorded_at < :cutoff")
-    suspend fun deleteOlderThan(cutoff: Long)
-
     @Query("SELECT COUNT(*) FROM pending_gps WHERE sync_status = 'PENDING'")
     suspend fun pendingCount(): Int
+
+    @Query("SELECT COUNT(*) FROM pending_gps WHERE sync_status = 'DEAD'")
+    suspend fun rejectedCount(): Int
 }
 
 @Dao
@@ -101,4 +101,7 @@ interface BoardingEventDao {
 
     @Query("SELECT COUNT(*) FROM pending_boarding_event WHERE sync_status = 'PENDING'")
     suspend fun pendingCount(): Int
+
+    @Query("SELECT COUNT(*) FROM pending_boarding_event WHERE sync_status = 'DEAD'")
+    suspend fun rejectedCount(): Int
 }

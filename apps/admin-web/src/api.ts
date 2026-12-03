@@ -1,6 +1,7 @@
 export type RouteSummary = { id: string; code: string; name: string }
 export type Stop = { id: string; code: string; name: string; latitude: number; longitude: number; radiusMeters: number; active: boolean; routeCount: number; order?: number }
 export type StopInput = { name: string; latitude: number; longitude: number; radiusMeters: number; active: boolean }
+export type RegistrationOptions = { stops: Pick<Stop, 'id' | 'code' | 'name'>[]; departures: string[] }
 export type Bus = { id: string; code: string; name: string; installedDeviceCode?: string; installedHardwareSerial?: string; active: boolean; permissionVersion: number; routes: RouteSummary[]; desiredConfigurationVersion: number; appliedConfigurationVersion?: number; configurationSynced: boolean; configurationAppliedAt?: string }
 export type Employee = { id: string; employeeNo: string; name: string; department: string; cardSn: string; active: boolean }
 export type Device = { id: string; deviceCode: string; hardwareSerial: string; busId?: string; busCode?: string; active: boolean; lastSeenAt?: string }
@@ -11,13 +12,14 @@ export type BoardingEvent = { id: string; employeeId?: string; employeeNo?: stri
 
 type Credentials = { username: string; password: string }
 const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8080/api/admin/v1'
+const registrationBaseUrl = baseUrl.replace(/\/admin\/v1\/?$/, '/v1')
 
 export function api(credentials: Credentials) {
-  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const request = async <T>(path: string, init?: RequestInit, apiBaseUrl = baseUrl): Promise<T> => {
     const headers = new Headers(init?.headers)
     headers.set('Authorization', `Basic ${btoa(`${credentials.username}:${credentials.password}`)}`)
     if (!(init?.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
-    const response = await fetch(`${baseUrl}${path}`, {
+    const response = await fetch(`${apiBaseUrl}${path}`, {
       ...init,
       headers,
     })
@@ -29,6 +31,7 @@ export function api(credentials: Credentials) {
     return response.json() as Promise<T>
   }
   return {
+    registrationOptions: () => request<RegistrationOptions>('/registrations/options', undefined, registrationBaseUrl),
     planning: async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
       const headers = { Authorization: `Basic ${btoa(`${credentials.username}:${credentials.password}`)}`, 'Content-Type': 'application/json' }
       const response = await fetch(baseUrl + '/planning/' + path, { method, headers, body: JSON.stringify(body) })

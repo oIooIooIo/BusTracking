@@ -7,11 +7,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteFullException
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import com.fushan.bustracking.MainActivity
@@ -46,8 +48,15 @@ class LocationTrackingService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         scope.launch {
-            localStore.recordLocation(location)
-            localStore.pruneOldGps()
+            try {
+                if (filesDir.usableSpace >= GPS_STORAGE_RESERVE_BYTES) {
+                    localStore.recordLocation(location)
+                } else {
+                    localStore.recordSkippedGps()
+                }
+            } catch (full: SQLiteFullException) {
+                Log.w("LocationTracking", "No storage space for new GPS points", full)
+            }
             SyncScheduler.enqueueNow(this@LocationTrackingService)
         }
     }
@@ -107,6 +116,7 @@ class LocationTrackingService : Service(), LocationListener {
         .build()
 
     companion object {
+        internal const val GPS_STORAGE_RESERVE_BYTES = 256L * 1024 * 1024
         private const val CHANNEL_ID = "bus-location"
         private const val NOTIFICATION_ID = 1001
         private const val LOCATION_INTERVAL_MS = 30_000L

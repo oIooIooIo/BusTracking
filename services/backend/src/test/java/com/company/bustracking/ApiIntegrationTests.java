@@ -10,6 +10,7 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -118,6 +119,27 @@ class ApiIntegrationTests {
                 .andExpect(jsonPath("$.employees", hasSize(0)))
                 .andExpect(jsonPath("$.roster.scheduled", is(true)));
     }
+    @Test
+    void offlineSnapshotSkipsDownloadingTheSameContentAndRequiresDeviceAuthentication() throws Exception {
+        String endpoint = "/api/device/v1/offline-roster";
+        mvc.perform(get(endpoint)).andExpect(status().isUnauthorized());
+
+        var fresh = mvc.perform(get(endpoint)
+                        .header("Authorization", "Bearer " + DEVICE_API_KEY)
+                        .header("X-Device-Hardware-Serial", DEVICE_HARDWARE_SERIAL))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("ETag"))
+                .andExpect(jsonPath("$.bus.code", is("BUS-01")))
+                .andExpect(jsonPath("$.date", matchesPattern("[0-9]{4}-[0-9]{2}-[0-9]{2}")))
+                .andReturn();
+
+        mvc.perform(get(endpoint)
+                        .header("Authorization", "Bearer " + DEVICE_API_KEY)
+                        .header("X-Device-Hardware-Serial", DEVICE_HARDWARE_SERIAL)
+                        .header("If-None-Match", fresh.getResponse().getHeader("ETag")))
+                .andExpect(status().isNotModified());
+    }
+
     @Test
     void gpsUploadAcceptsValidAndIdempotentPointsAndRejectsBadData() throws Exception {
         String validBatch = """

@@ -15,10 +15,15 @@ Implemented functions:
   EM4100/4200 ID cards (both frequencies verified on the Samsung SM-X110). See
   [reader integration](../../docs/nfc-pm5-integration.md) for exact device IDs,
   card-number formats, protocol evidence, and unsupported card families.
-- Permission snapshot synchronization every 4 hours, with an immediate initial
-  download when no cached snapshot exists
+- Vehicle-scoped offline roster checks after network recovery and on the
+  15-minute fallback schedule. The first successful sync enables cross-day
+  boarding for recurring passengers through their known eligibility dates.
+- Daily registration decisions apply only to their service date. The tablet
+  requests manual confirmation when the day's data is unavailable.
 - Boot receiver that restarts tracking after the user has granted permissions
-- 30-day local GPS retention
+- Unacknowledged GPS and boarding records remain queued. At low storage, the
+  app warns the operator and reserves its last 256 MiB of free space for boarding
+  and normal device operation by pausing new periodic GPS collection.
 
 ## Build
 

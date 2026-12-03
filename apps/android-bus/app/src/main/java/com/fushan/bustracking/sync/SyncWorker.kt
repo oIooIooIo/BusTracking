@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.fushan.bustracking.data.BusDatabase
-import com.fushan.bustracking.data.LocalStore
 import com.fushan.bustracking.device.DeviceIdentity
 import com.fushan.bustracking.network.DeviceApiClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class SyncWorker(
@@ -15,20 +17,24 @@ class SyncWorker(
     parameters: WorkerParameters,
 ) : CoroutineWorker(appContext, parameters) {
     private val database = BusDatabase.get(appContext)
-    private val localStore = LocalStore(database)
-
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val hardwareSerial = DeviceIdentity.value(applicationContext)
-            ?: return@withContext failureResult()
-        val api = DeviceApiClient(hardwareSerial = hardwareSerial)
-        try {
-            localStore.pruneOldGps()
-            uploadGpsQueue(api)
-            uploadEventQueue(api)
-            Result.success()
-        } catch (exception: Exception) {
-            failureResult()
+        uploadLock.withLock {
+            val hardwareSerial = DeviceIdentity.value(applicationContext)
+                ?: return@withLock failureResult()
+            val api = DeviceApiClient(hardwareSerial = hardwareSerial)
+            val eventsUploaded = tryUpload { uploadEventQueue(api) }
+            val gpsUploaded = tryUpload { uploadGpsQueue(api) }
+            if (eventsUploaded && gpsUploaded) Result.success() else failureResult()
         }
+    }
+
+    private suspend fun tryUpload(upload: suspend () -> Unit): Boolean = try {
+        upload()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (exception: Exception) {
+        false
     }
 
     private fun failureResult(): Result =
@@ -93,6 +99,7 @@ class SyncWorker(
     private class RetryableRowException(code: String) : Exception(code)
 
     companion object {
+        private val uploadLock = Mutex()
         const val INPUT_MANUAL_SYNC = "manual-sync"
         private const val GPS_BATCH_SIZE = 500
         private const val EVENT_BATCH_SIZE = 200

@@ -10,7 +10,7 @@ class BusTrackingApplication : Application() {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             SyncScheduler.enqueueNow(this@BusTrackingApplication)
-            SyncScheduler.enqueuePermissionIfDue(this@BusTrackingApplication)
+            SyncScheduler.enqueuePermissionIfDue(this@BusTrackingApplication, force = true)
         }
     }
 

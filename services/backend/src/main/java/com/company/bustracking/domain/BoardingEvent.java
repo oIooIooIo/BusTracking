@@ -66,6 +66,12 @@ public class BoardingEvent {
     @Column(name="roster_result")
     private String rosterResult;
 
+    @Column(name = "roster_revision")
+    private String rosterRevision;
+
+    public String getRosterRevision() { return rosterRevision; }
+    public void recordRosterRevision(String revision) { this.rosterRevision = revision; }
+
     public UUID getShiftId() { return shiftId; }
     public String getRosterResult() { return rosterResult; }
     public void recordShift(UUID shift, String result) {

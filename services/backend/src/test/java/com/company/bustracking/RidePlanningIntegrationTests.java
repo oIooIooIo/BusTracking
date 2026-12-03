@@ -3,6 +3,9 @@ package com.company.bustracking;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.company.bustracking.api.RidePlanningApi;
+import com.company.bustracking.domain.Bus;
+import com.company.bustracking.domain.Device;
+import com.company.bustracking.service.OfflineRosterService;
 import com.company.bustracking.service.ShiftRosterService;
 import java.time.*;
 import java.util.*;
@@ -18,6 +21,7 @@ class RidePlanningIntegrationTests {
     @Autowired JdbcTemplate db;
     @Autowired RidePlanningApi planning;
     @Autowired ShiftRosterService rosters;
+    @Autowired OfflineRosterService offlineRosters;
     @Autowired com.company.bustracking.service.AdminService admin;
     @Autowired jakarta.persistence.EntityManager entityManager;
 
@@ -117,6 +121,34 @@ class RidePlanningIntegrationTests {
         assertThrows(IllegalArgumentException.class,()->planning.shift(new RidePlanningApi.Shift("Invalid","INBOUND",day,day,
             LocalTime.of(9,20),LocalTime.of(9,10),LocalTime.of(10,10),Set.of(bus),Set.of(),
             Set.of(),Set.of(),List.of(stops.get(0),stops.get(0)))));
+    }
+
+    @Test
+    void offlineRosterCoversFutureAssignmentsAndCapsGrantsAtTheFirstAccommodationGap() {
+        LocalDate day = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        var bus = new Bus("OFFLINE-" + UUID.randomUUID(), "Offline bus", true);
+        entityManager.persist(bus);
+        entityManager.flush();
+        UUID employee = UUID.randomUUID();
+        db.update("insert into employee(id,employee_no,name,card_sn) values(?,?,?,?)",
+                employee, employee.toString(), "Test rider", employee.toString());
+        List<UUID> stops = createStops();
+        planning.createPickup(new RidePlanningApi.Pickup(employee, stops.getFirst(), day, day.plusDays(2)));
+        planning.createPickup(new RidePlanningApi.Pickup(employee, stops.getFirst(), day.plusDays(3), day.plusDays(5)));
+        planning.createPickup(new RidePlanningApi.Pickup(employee, stops.getFirst(), day.plusDays(7), day.plusDays(9)));
+        UUID shift = planning.shift(new RidePlanningApi.Shift("Offline shift", "INBOUND", day.plusDays(1),
+                day.plusYears(1), LocalTime.of(7, 20), LocalTime.of(7, 0), LocalTime.of(7, 40),
+                Set.of(bus.getId()), Set.of(employee), Set.of(), Set.of(), stops));
+
+        var snapshot = offlineRosters.forDevice(new Device("OFFLINE", "OFFLINE", bus, true));
+        var row = snapshot.shifts().getFirst();
+        assertEquals(shift, row.get("id"));
+        assertEquals(day.plusDays(1).toString(), row.get("valid_from"));
+        assertEquals(day.plusYears(1).toString(), row.get("valid_until"));
+        assertEquals(List.of(Map.of("employee_id", employee.toString(),
+                "valid_from", day.plusDays(1).toString(), "valid_until", day.plusDays(5).toString())),
+                row.get("grants"));
+        assertEquals(List.of(), row.get("daily"));
     }
 
     private List<UUID> createStops() {

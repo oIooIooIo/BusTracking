@@ -6,6 +6,7 @@ import android.location.Location
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.fushan.bustracking.tracking.ScanLocationProvider
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -132,6 +133,54 @@ class LocalStoreTest {
         assertEquals("CURRENT", event.locationSource)
         assertEquals(4.5f, event.accuracyMeters)
     }
+
+    @Test
+    fun recurringGrantSurvivesMidnightAndPersistsSnapshotRevision() = runBlocking {
+        store.replacePermissions(snapshot().copy(roster = offlineRoster()))
+        val reloaded = LocalStore(database)
+        val nextDay = Instant.parse("2026-12-02T07:51:53Z").toEpochMilli()
+        val decision = reloaded.checkCard("B269EF4D", nextDay)
+        assertEquals("ALLOWED", decision.result)
+        assertEquals("503824", decision.employee?.employeeNo)
+        assertEquals("ecopark", decision.shiftId)
+
+        reloaded.recordBoarding("B269EF4D", decision, nextDay, ScanLocationProvider.Capture(null, "UNAVAILABLE"))
+        assertEquals("a".repeat(64), database.boardingEvents().pending(10).single().rosterRevision)
+
+        val daily = reloaded.checkCard("04A1B2C3D4", Instant.parse("2026-12-01T07:51:53Z").toEpochMilli())
+        assertEquals("MATCH", daily.rosterResult)
+        assertEquals("DAILY_NOT_SYNCED", reloaded.checkCard("04A1B2C3D4", nextDay).rosterResult)
+        assertEquals("DAILY_NOT_SYNCED", reloaded.checkCard("B269EF4D",
+            Instant.parse("2027-11-02T07:51:53Z").toEpochMilli()).rosterResult)
+        assertEquals("NO_SHIFT", reloaded.checkCard("B269EF4D",
+            Instant.parse("2027-12-02T07:51:53Z").toEpochMilli()).rosterResult)
+    }
+
+    @Test
+    fun overlappingEligibleShiftsRequireManualConfirmation() = runBlocking {
+        val roster = org.json.JSONObject(offlineRoster())
+        val shifts = roster.getJSONArray("shifts")
+        shifts.put(org.json.JSONObject(shifts.getJSONObject(0).toString()).put("id", "second-shift"))
+        store.replacePermissions(snapshot().copy(roster = roster.toString()))
+
+        val decision = store.checkCard("B269EF4D", Instant.parse("2026-12-02T07:51:53Z").toEpochMilli())
+        assertEquals("AUTH_DATA_NOT_READY", decision.result)
+        assertEquals("AMBIGUOUS_SHIFT", decision.rosterResult)
+        assertNull(decision.shiftId)
+    }
+
+    private fun offlineRoster(): String = """
+        {"date":"2026-12-01","scheduled":true,"etag":"\u0022${"a".repeat(64)}\u0022",
+         "employees":{
+            "e1":{"id":"e1","card_sn":"1307535794","card_sn_format":"DECIMAL","employee_no":"503824",
+                  "name":"Fixed rider","department":"D"},
+            "e2":{"id":"e2","card_sn":"04A1B2C3D4","card_sn_format":"HEX","employee_no":"503825",
+                  "name":"Daily rider","department":"D"}},
+         "shifts":[{"id":"ecopark","name":"Ecopark","route_id":"route","direction":"OUTBOUND",
+                    "starts_at":"01:40","ends_at":"21:40","valid_from":"2026-12-01","valid_until":"2027-12-01",
+                    "grants":[{"employee_id":"e1","valid_from":"2026-12-01","valid_until":"2027-11-01"}],
+                    "daily":[{"employee_id":"e2","status":"MATCH"}]}]}
+    """.trimIndent()
 
     private fun snapshot(
         routes: List<LocalStore.RouteData> = listOf(

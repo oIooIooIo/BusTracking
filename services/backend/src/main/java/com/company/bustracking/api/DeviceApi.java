@@ -4,17 +4,28 @@ import com.company.bustracking.domain.BoardingResult;
 import com.company.bustracking.domain.Device;
 import com.company.bustracking.security.DeviceAuthenticationFilter;
 import com.company.bustracking.service.DeviceService;
+import com.company.bustracking.service.OfflineRosterService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,9 +35,25 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/device/v1")
 public class DeviceApi {
     private final DeviceService service;
+    private final OfflineRosterService offlineRosters;
+    private final ObjectMapper json;
 
-    public DeviceApi(DeviceService service) {
+    public DeviceApi(DeviceService service, OfflineRosterService offlineRosters, ObjectMapper json) {
         this.service = service;
+        this.offlineRosters = offlineRosters;
+        this.json = json;
+    }
+
+    @GetMapping("/offline-roster")
+    ResponseEntity<byte[]> offlineRoster(HttpServletRequest request, WebRequest conditional)
+            throws JsonProcessingException, NoSuchAlgorithmException {
+        byte[] body = json.writeValueAsBytes(offlineRosters.forDevice(device(request)));
+        String tag = '"' + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body)) + '"';
+        if (conditional.checkNotModified(tag)) {
+            return ResponseEntity.status(304).cacheControl(CacheControl.noStore()).eTag(tag).build();
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).eTag(tag)
+                .contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     @GetMapping("/permissions")
@@ -84,7 +111,7 @@ public class DeviceApi {
             @NotNull Instant recordedAt,
             double latitude,
             double longitude,
-            Float accuracyMeters) {}
+            Float accuracyMeters, UUID snapshotBusId) {}
 
     public record UploadGpsResult(
             List<Long> acceptedSequenceNos,
@@ -111,7 +138,8 @@ public class DeviceApi {
             Instant locationRecordedAt,
             @Size(max = 20) String locationSource,
             Float accuracyMeters,
-            List<UUID> routeIds, UUID shiftId, @Size(max=32) String rosterResult) {}
+            List<UUID> routeIds, UUID shiftId, @Size(max=32) String rosterResult,
+            @Pattern(regexp = "[0-9a-f]{64}") String rosterRevision, UUID snapshotBusId) {}
 
     public record UploadEventResult(
             List<UUID> acceptedIds,

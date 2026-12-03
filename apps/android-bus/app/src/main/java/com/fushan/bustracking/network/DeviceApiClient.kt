@@ -17,6 +17,45 @@ class DeviceApiClient(
     private val deviceApiKey: String = BuildConfig.DEVICE_API_KEY,
     private val hardwareSerial: String,
 ) {
+    sealed interface OfflineRosterResponse {
+        data class Updated(val snapshot: LocalStore.PermissionSnapshotData) : OfflineRosterResponse
+        data object Unchanged : OfflineRosterResponse
+        data object Unsupported : OfflineRosterResponse
+    }
+
+    fun offlineRoster(etag: String?): OfflineRosterResponse {
+        val connection = openConnection("offline-roster", "GET")
+        try {
+            if (etag != null) connection.setRequestProperty("If-None-Match", etag)
+            return when (val status = connection.responseCode) {
+                304 -> OfflineRosterResponse.Unchanged
+                404 -> OfflineRosterResponse.Unsupported
+                200 -> {
+                    val tag = connection.getHeaderField("ETag")
+                        ?: throw IOException("Offline roster response is missing its ETag")
+                    if (!tag.matches(Regex("\"[0-9a-f]{64}\""))) {
+                        throw IOException("Offline roster response has an invalid ETag")
+                    }
+                    val data = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    val bus = data.getJSONObject("bus")
+                    val snapshot = LocalStore.PermissionSnapshotData(
+                        version = data.getLong("version"),
+                        busId = bus.getString("id"),
+                        busCode = bus.getString("code"),
+                        busName = bus.getString("name"),
+                        routes = emptyList(),
+                        employees = emptyList(),
+                        roster = data.put("etag", tag).toString(),
+                    )
+                    OfflineRosterResponse.Updated(snapshot)
+                }
+                else -> throw IOException("Offline roster returned HTTP $status")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun permissionSnapshot(): LocalStore.PermissionSnapshotData {
         val json = request("permissions", "GET")
         val bus = json.getJSONObject("bus")
@@ -56,6 +95,7 @@ class DeviceApiClient(
             array.put(
                 JSONObject()
                     .put("sequenceNo", point.sequenceNo)
+                    .apply { point.snapshotBusId?.let { put("snapshotBusId", it) } }
                     .put("recordedAt", Instant.ofEpochMilli(point.recordedAt).toString())
                     .put("latitude", point.latitude)
                     .put("longitude", point.longitude)
@@ -90,6 +130,10 @@ class DeviceApiClient(
                     .put("result", event.result)
                     .put("shiftId", event.shiftId ?: JSONObject.NULL)
                     .put("rosterResult", event.rosterResult ?: JSONObject.NULL)
+                    .apply {
+                        event.rosterRevision?.let { put("rosterRevision", it) }
+                        event.snapshotBusId?.let { put("snapshotBusId", it) }
+                    }
                     .put("scannedAt", Instant.ofEpochMilli(event.scannedAt).toString())
                     .put("permissionVersion", event.permissionVersion ?: JSONObject.NULL)
                     .put("eventType", event.eventType)
@@ -121,18 +165,20 @@ class DeviceApiClient(
         )
     }
 
+    private fun openConnection(path: String, method: String): HttpURLConnection =
+        (URL(apiBaseUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10_000
+            readTimeout = 20_000
+            setRequestProperty("Authorization", "Bearer $deviceApiKey")
+            setRequestProperty(HARDWARE_SERIAL_HEADER, hardwareSerial)
+            setRequestProperty("Accept", "application/json")
+            instanceFollowRedirects = false
+        }
+
     private fun request(path: String, method: String, body: JSONObject? = null): JSONObject {
-        val connection = (URL(apiBaseUrl + path).openConnection() as HttpURLConnection)
+        val connection = openConnection(path, method)
         try {
-            connection.requestMethod = method
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("Authorization", "Bearer $deviceApiKey")
-            connection.setRequestProperty(
-                HARDWARE_SERIAL_HEADER,
-                hardwareSerial,
-            )
-            connection.setRequestProperty("Accept", "application/json")
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
                 require(bytes.size <= MAX_PAYLOAD_BYTES) { "Upload payload exceeds 1 MB" }
